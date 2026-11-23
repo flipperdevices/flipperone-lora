@@ -1,0 +1,48 @@
+/**
+ * @file furi_hal_resources.h
+ * @brief Hardware resources API
+ */
+#pragma once
+
+#include <furi.h>
+#include <furi_hal_gpio.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const GpioPin* pin;
+    const char* name;
+    const uint8_t number;
+    const bool debug;
+} GpioPinRecord;
+
+/* Debug UART (UART0) */
+extern const GpioPin gpio_uart0_tx;
+extern const GpioPin gpio_uart0_rx;
+
+/* SX1262 control lines */
+extern const GpioPin gpio_sx1262_nrst;
+extern const GpioPin gpio_sx1262_rxen;
+extern const GpioPin gpio_sx1262_busy;
+extern const GpioPin gpio_sx1262_dio1;
+
+/* SX1262 SPI bus */
+extern const GpioPin gpio_sx1262_sck;
+extern const GpioPin gpio_sx1262_mosi;
+extern const GpioPin gpio_sx1262_miso;
+extern const GpioPin gpio_sx1262_nss;
+
+/* Status LEDs */
+extern const GpioPin gpio_led_tx;
+
+void furi_hal_resources_init_early(void);
+
+void furi_hal_resources_deinit_early(void);
+
+void furi_hal_resources_init(void);
+
+#ifdef __cplusplus
+}
+#endif

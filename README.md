@@ -1,0 +1,299 @@
+# FlipperOne Radio Modem
+
+Firmware for an RP2350 + SX1262 radio modem device. The device is a
+transparent USB <-> SX1262 bridge: radio payload data is transferred
+as-is and the host has full control over all SX1262 features - all LoRa
+and GFSK modulation parameters, frequency, TX power, PA configuration,
+TCXO, raw register access and so on.
+
+The architecture follows the
+[flipperone-debug-probe](https://github.com/flipperdevices/flipperone-debug-probe)
+framework: pico-sdk + FreeRTOS behind the `furi_*` wrappers, service
+threads in `applications/services`, HAL in `targets/*/furi_hal`, drivers
+in `lib/drivers`.
+
+## Features
+
+- Two USB CDC interfaces:
+  - **RPC port** - protobuf RPC for host interaction
+  - **CLI port** - command line interface for debugging
+- Transparent radio bridge, payload data 1..255 bytes, as-is
+- Full SX1262 control: LoRa (SF5-12, BW 7.8-500 kHz, CR 4/5-4/8, LDRO,
+  sync word, CRC, IQ, implicit header) and GFSK (bit rate, deviation,
+  Rx bandwidth, shaping, preamble detector, sync word, address filtering,
+  CRC type/seed/polynomial, whitening)
+- Frequency, TX power, PA ramp, boosted Rx gain
+- Board level hardware options are fixed per target in
+  `targets/<target>/config/board_config.h` and are not part of the
+  protocol: TCXO voltage/delay, regulator mode, RF switch control, the PA
+  configuration (duty cycle / HP max, tuned for the full -9..+22 dBm range)
+  and the Tx/Rx fallback mode
+- RF test modes: unmodulated carrier and infinite preamble
+- Raw register read/write access
+- RX with metadata: RSSI, SNR, frequency error, CRC status
+- TX queue (8 packets deep) with per-packet completion events
+- Radio statistics: polled on demand (`GetStats`) and pushed periodically
+  as `Event.stats` (1000 ms by default, adjustable or disabled with
+  `SetStatsPeriod`)
+- Frequency hopping: configurable channel grid (freq min/max, channel
+  count), hop sequence seed and packets per channel, ExpressLRS-style
+  sequence, both ends derive it from the seed without a sync payload
+- Hardware reset, sleep
+
+## Hardware
+
+RP2350 (RP2354 module) + SX1262, 1.8 V TCXO powered from DIO3, DIO2
+drives the TX enable of the RF switch (RX enable is an MCU GPIO).
+
+| Signal | GPIO |
+| --- | --- |
+| Debug UART TX/RX (UART0) | 0 / 1 |
+| SX1262 NRST | 2 |
+| SX1262 RXEN (RF switch) | 3 |
+| SX1262 BUSY | 4 |
+| SX1262 DIO1 | 5 |
+| SX1262 SCK / MOSI / MISO (SPI1) | 10 / 11 / 12 |
+| SX1262 NSS | 13 |
+| TX LED (active high) | 20 |
+
+## Architecture
+
+```
+firmware/
+  applications/services/
+    usb/           USB device task (TinyUSB)
+    rpc/           protobuf RPC service, CDC 0
+      rpc.c          CDC transport, framing, event forwarding
+      rpc_handlers.c request handlers, periodic statistics push
+      rpc_codec.c    protobuf <-> driver structure conversion
+    cli/           CLI shell service, CDC 1
+    radio/         radio service: owns the SX1262, state machine, events
+      radio.c        service thread, command dispatch, interrupt entry
+      radio_tx.c     Tx queue and transmission results
+      radio_rx.c     reception and received packets
+      radio_config.c board defaults
+      radio_cli*.c   `radio` command: dispatch, parameters, parsing
+    notification/  TX/RX LED
+  lib/
+    drivers/sx1262/  SX1262 driver (transport agnostic, unit tested on device)
+      sx1262.c          lifecycle and pure helpers
+      sx1262_io.c       SPI command, register and buffer access
+      sx1262_config.c   validation and the Set*Config command sequence
+      sx1262_packet.c   Tx/Rx entry points, packet status, standby/sleep
+    framing/         COBS + CRC16 stream framing for the RPC port
+    nanopb/          nanopb runtime (submodule)
+    cli/ containers/ toolbox/ corelibs/ freertos/   framework libraries
+  targets/f150/
+    config/board_config.h   board hardware options (TCXO, regulator, RF switch)
+    furi_hal/      GPIO, SPI, UART, USB CDC, flash, ...
+  scripts/       gen_proto.sh, regenerates protobuf/ into lib/protobuf and the host package
+  tests/python/  host-side pytest suite (framing parity, RPC client)
+protobuf/        radio_modem.proto + .options (the shared RPC schema)
+flipper_apps/    host applications: common/ Python library, radio_sniffer, ptt_radio
+```
+
+Threads and data flow:
+
+- `RadioSrv` runs an event loop: executes synchronous commands from the
+  RPC and CLI threads and handles DIO1 interrupts (TX done, RX done,
+  CRC error, timeout). Received packets and TX confirmations are
+  published on a pubsub (`RECORD_RADIO`).
+- `RpcSrv` serializes requests to the radio service and pushes
+  `rx_packet` / `tx_done` events back to the host.
+- CLI `radio` command uses the same radio service API.
+- `NotificationSrv` blinks the TX LED on receive and lights it while
+  packets are being transmitted.
+
+## RPC protocol
+
+Messages are defined in `protobuf/radio_modem.proto` (proto3). The
+wire framing (see `firmware/lib/framing` and `flipper_apps/common/radiomodem/framing.py`):
+
+```
+[COBS(pb_bytes(Frame) || crc16_le) || 0x00]
+```
+
+- `Frame` wraps `Request` (host -> device), `Response` (device -> host,
+  matched by request id) and `Event` (device -> host: `RxPacket`,
+  `TxDone`, `stats`).
+- CRC-16/CCITT-FALSE, little endian, over the serialized frame.
+- COBS encoding with a `0x00` delimiter, max payload 512 bytes.
+- `Event.stats` is pushed every `SetStatsPeriod.period_ms` milliseconds
+  (default 1000, 0 disables) while a host has the RPC port open. The push
+  is droppable: it is skipped when the host is not draining the port, so
+  it can never stall request handling.
+- `RxStart.timeout` ends reception on expiry (the radio leaves Rx on its
+  own), the host has to call `RxStart` again to keep listening.
+
+## CLI
+
+The CLI port runs a shell with the usual `help`/`uptime`/`log`/`top`/
+`free` commands plus:
+
+```
+radio info                          - counters and state
+radio get                           - active radio settings
+radio set <param> <value>           - change a setting (applied immediately)
+radio set                           - list parameters with descriptions
+radio send <hex>                    - send a raw message
+radio rx [start [ms] [single]|stop] - receive and print packets
+radio test <cw|preamble|stop>        - unmodulated carrier / infinite preamble
+radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]
+                                    - frequency hopping schedule and engine state
+radio regs read <addr> [len]        - read radio registers
+radio regs write <addr> <hex>       - write radio registers
+radio reset | radio sleep
+radio diag                          - dump GPIO levels and the last SPI transfers
+bootloader                          - reboot to USB bootloader (BOOTSEL)
+gpio <pin> [0|1]                    - debug GPIO access
+```
+
+`radio set` parameter names (run `radio set` without arguments for the full
+one-line-per-parameter list with descriptions): common `modem <lora|fsk>`,
+`freq`, `power`, `preamble`, `fixed`, `payload_len`,
+`ramp`, `rx_gain`; LoRa `sf`, `bw`, `cr` (5..8), `ldro`, `sw`, `lcrc`,
+`implicit`, `iq`, `symb_timeout`; GFSK `bitrate`, `dev`, `rxbw`, `shaping`,
+`preamble_detect`, `sync`, `crc`, `crc_seed`, `crc_poly`, `whitening`,
+`whitening_seed`. Switching `modem`
+resets the modem specific parameters to that modem's defaults and keeps the
+frequency; setting a parameter of the inactive modem is refused, because
+both groups share one union.
+
+Hardware fixed and therefore not settable: TCXO voltage/delay, regulator
+mode, DIO2 RF switch, PA duty cycle / HP max and the fallback mode. They
+come from `targets/<target>/config/board_config.h`; the PA configuration
+there (`0x04`/`0x07`) is what gives the full -9..+22 dBm range, the host
+only picks the power in dBm.
+
+Numbers accept decimal, `0x` hex and `0b` binary forms (`radio regs read
+0x0740 2` reads the LoRa sync word registers).
+
+`radio rx start <ms>` prints every packet while it listens and returns when
+the timeout expires or, with `single`, after the first packet. `radio rx`
+without arguments listens until Ctrl+C.
+
+`radio test cw` keys the transmitter with an unmodulated carrier and
+`radio test preamble` with an infinite preamble, both use the active
+frequency and Tx power; `radio test stop` ends them. While a test
+transmission runs, `Send` and `RxStart` are refused (`STATUS_BUSY`) and
+`radio info` shows state `tx`.
+
+`radio diag` prints the last 16 SPI transfers and re-initializes the radio
+afterwards, so the dump cannot leave the chip with probe settings.
+
+### GFSK addressing
+
+Not implemented. The SX1262 can compare a node/broadcast address, but only in
+fixed-length packets (see `NOTES.md` for the measurements), and the register is
+shared between "my address" and "address to transmit", which makes it a poor
+fit for a transparent bridge. Filtering is left to the host: put the address in
+front of the payload and drop what is not yours before handing it on.
+
+### Sleep
+
+`radio sleep` puts the SX1262 into sleep with the configuration kept
+(warm start). The device stays fully responsive - USB, CLI and RPC keep
+working - and an armed receiver goes deaf until something wakes the chip. Any
+radio command does that: `radio reset`, `radio rx start` or a new
+`SetRadioConfig` bring it back and re-arm the receiver where needed.
+
+### Frequency hopping (FHSS)
+
+The hop schedule is part of `RadioConfig` (`FhssConfig`): `enabled`,
+`freq_min`, `freq_max`, `channels`, `seed` and `hop_packets`. Channels are
+evenly spaced over `[freq_min, freq_max]`. The hop order is the ExpressLRS
+scheme reduced to one block: a seeded permutation of the grid whose first entry
+is the sync channel (`channels / 2`), so every channel is used exactly once per
+cycle. Both ends build the same sequence from the seed, nothing is transferred
+over the air. One block instead of the 256 entries ELRS uses is deliberate: it
+makes a channel identify its hop uniquely, which is what a receiver needs to
+follow the hops without a sync payload.
+
+The hop period is counted in packets, not in time: the radio stays on a channel
+for `hop_packets` packets (1..255) and then moves to the next one. One packet
+slot is the packet airtime plus a 2 ms turn-around, computed by the firmware
+from the modulation parameters (`sx1262_airtime_us`), so the same setting works
+for a 4 ms GFSK packet and a 52 ms LoRa one.
+
+- Transmitter: one packet per slot; after `hop_packets` packets it retunes and
+  continues on the next channel. An empty queue does not advance the sequence,
+  otherwise the transmitter would walk away from the receiver.
+- Receiver: counts received packets with the same rule. Listening is
+  continuous between hops, and each packet re-anchors the position on the
+  channel it arrived on, so a lost packet costs one slot, not the link.
+
+Without a packet the receiver hunts: it waits on the sync channel for two
+cycles (the transmitter passes there once per cycle) and then sweeps the grid
+once, repeating. Acquisition therefore costs up to one hop cycle - with
+`hop_packets` above 1 a single lost packet inside a group costs a re-hunt,
+which is why 1 is the most robust setting.
+
+Hopping only changes the carrier: `SetRfFrequency` plus an image calibration
+per band, not the 34 ms full apply chain. While hopping runs, the chip is kept
+in `STDBY_XOSC` so the TCXO does not have to restart on every hop - on this
+board leaving `STDBY_RC` costs about 5 ms per Rx entry, which is what makes a
+hop cost roughly a millisecond instead.
+
+`RadioStats` reports `fhss_index`, `fhss_channel`, `fhss_frequency`,
+`fhss_hops` and `fhss_locked`; `RxPacket` carries `channel` and `frequency`, so
+a host can verify the hop order per received packet. `radio fhss` in the CLI
+prints the schedule and the live engine state.
+
+## Building
+
+```sh
+git submodule update --init --recursive
+cd firmware
+mkdir build && cd build
+cmake ..            # requires pico-sdk 2.2.x (PICO_SDK_PATH or pico-vscode)
+ninja
+# flash build/flipperone_radio_modem.uf2 via BOOTSEL
+```
+
+Protobuf bindings are generated by `firmware/scripts/gen_proto.sh` (protoc +
+nanopb generator, python3 with the `protobuf` package) and checked in
+under `firmware/lib/protobuf/` and
+`flipper_apps/common/radiomodem/generated/`.
+
+## Testing
+
+The C unit tests run **on the device**
+```
+unit_tests
+```
+
+The CLI command runs every suite — COBS, CRC-16, framing, the SX1262 driver
+against a mock SPI bus and the protobuf roundtrips — and prints a summary:
+
+```
+cobs_roundtrip_short()
+...
+Status: PASSED
+Consumed: 4 ms
+```
+
+The suites live in `firmware/applications/debug/unit_test_app/` and use minunit, so on
+failure the offending expression and file:line are printed. The SX1262 suite
+never touches the real radio: the driver talks to a mock bus, so `unit_tests`
+is safe to run on a live device.
+
+Host-side Python tests (framing parity + RPC client against a fake device on a
+pty) stay on the host:
+
+```sh
+pip install protobuf pyserial pytest
+python -m pytest firmware/tests/python
+cargo test --manifest-path flipper_apps/ptt_radio/Cargo.toml --workspace   # the voice application, no hardware needed
+```
+
+## Host applications
+
+See [flipper_apps/README.md](flipper_apps/README.md):
+
+- `flipper_apps/radio_sniffer/` - listen to all packets on a channel
+- `flipper_apps/ptt_radio/` - PTT voice radio: Codec2/Opus over the RPC, curses
+  TUI and Flipper One UI
+
+## License
+
+GPLv3, see `LICENSE.txt`.

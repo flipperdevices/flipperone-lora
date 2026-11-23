@@ -1,0 +1,14 @@
+name = "PTT Radio"
+icon = "assets/pttradio.png"
+wayland = "./target/release/pttradio-app"
+audio = true
+# The page is portrait: 144 across, 256 down, read with the device turned. No `size`:
+# a portrait app asks for nothing and flipctl gives it the panel transposed, then turns
+# the captured frame onto the glass in the renderer's inner loop. Declaring a size here
+# would make flipctl scale the output instead, and the page would be resampled.
+#
+# `status = true` has flipctl paint the real status bar along the edge that is the page's
+# top, so the app owns no battery or radio state and the page keeps `portrait::STRIP` rows
+# clear of it.
+rotate = "left"
+status = true

@@ -1,0 +1,137 @@
+{
+  "config_version": 1,
+  "defaults": {
+    "start_mode": "lowest"
+  },
+  "radio_defaults": {
+    "modem": 0,
+    "frequency_hz": 868300000,
+    "tx_power_dbm": 22,
+    "rx_boosted_gain": true,
+    "lora_bandwidth_khz10": 1250,
+    "lora_sf": 9,
+    "lora_cr": 5,
+    "lora_ldro": 0,
+    "lora_preamble_sym": 8,
+    "lora_sync_word": 18,
+    "lora_crc": 2,
+    "lora_implicit": 0,
+    "gfsk_bitrate_bps": 19200,
+    "gfsk_freq_dev_hz": 4800,
+    "gfsk_rx_bw_khz10": 293,
+    "gfsk_preamble_bits": 32,
+    "gfsk_sync_len": 4,
+    "gfsk_sync": "93 0B 51 DE",
+    "gfsk_crc_len": 2,
+    "gfsk_whitening": 1,
+    "gfsk_shaping": 2,
+    "payload_mode": 0,
+    "fixed_len": 0
+  },
+  "modes": [
+    {
+      "index": 0,
+      "key": "lowest",
+      "name": "Lowest",
+      "description": "LoRa SF9/62.5k CR4/6 + Codec2 450 (bit-packed)",
+      "codec": "codec2",
+      "codec_mode": 10,
+      "sample_rate": 8000,
+      "frame_ms": 40,
+      "frames_per_packet": 20,
+      "bitrate_bps": 450,
+      "length_prefixed": false,
+      "codec_frame_bytes": 3,
+      "radio": {
+        "modem": 0,
+        "lora_bandwidth_khz10": 625,
+        "lora_sf": 9,
+        "lora_cr": 6
+      },
+      "bit_packed": true,
+      "codec_frame_bits": 18
+    },
+    {
+      "index": 1,
+      "key": "low",
+      "name": "Low",
+      "description": "LoRa SF7/62.5k CR4/8 + Codec2 1200",
+      "codec": "codec2",
+      "codec_mode": 5,
+      "sample_rate": 8000,
+      "frame_ms": 40,
+      "frames_per_packet": 9,
+      "bitrate_bps": 1200,
+      "length_prefixed": false,
+      "codec_frame_bytes": 6,
+      "radio": {
+        "modem": 0,
+        "lora_bandwidth_khz10": 625,
+        "lora_sf": 7,
+        "lora_cr": 8
+      }
+    },
+    {
+      "index": 2,
+      "key": "medium",
+      "name": "Medium",
+      "description": "LoRa SF6/62.5k CR4/6 + Codec2 3200",
+      "codec": "codec2",
+      "codec_mode": 0,
+      "sample_rate": 8000,
+      "frame_ms": 20,
+      "frames_per_packet": 16,
+      "bitrate_bps": 3200,
+      "length_prefixed": false,
+      "codec_frame_bytes": 8,
+      "radio": {
+        "modem": 0,
+        "lora_bandwidth_khz10": 625,
+        "lora_sf": 6,
+        "lora_cr": 6
+      }
+    },
+    {
+      "index": 3,
+      "key": "high",
+      "name": "High",
+      "description": "GFSK 9.6k + Opus 6 kbps",
+      "codec": "opus",
+      "codec_mode": 0,
+      "sample_rate": 16000,
+      "frame_ms": 20,
+      "frames_per_packet": 4,
+      "bitrate_bps": 6000,
+      "length_prefixed": true,
+      "codec_frame_bytes": 15,
+      "radio": {
+        "modem": 1,
+        "gfsk_bitrate_bps": 9600,
+        "gfsk_freq_dev_hz": 2400,
+        "gfsk_rx_bw_khz10": 195,
+        "gfsk_preamble_bits": 32
+      }
+    },
+    {
+      "index": 4,
+      "key": "highest",
+      "name": "Highest",
+      "description": "GFSK 19.2k + Opus 16 kbps",
+      "codec": "opus",
+      "codec_mode": 0,
+      "sample_rate": 16000,
+      "frame_ms": 20,
+      "frames_per_packet": 5,
+      "bitrate_bps": 16000,
+      "length_prefixed": true,
+      "codec_frame_bytes": 40,
+      "radio": {
+        "modem": 1,
+        "gfsk_bitrate_bps": 19200,
+        "gfsk_freq_dev_hz": 4800,
+        "gfsk_rx_bw_khz10": 293,
+        "gfsk_preamble_bits": 32
+      }
+    }
+  ]
+}

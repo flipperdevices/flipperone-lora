@@ -1,0 +1,19 @@
+# nanopb options for radio_modem.proto
+# Syntax: <message>.<field> <option>:<value>
+
+flipperone.radio_modem.PingRequest.payload            max_size:255
+flipperone.radio_modem.PingResponse.payload           max_size:255
+
+flipperone.radio_modem.DeviceInfo.firmware_version    max_length:32
+flipperone.radio_modem.DeviceInfo.git_hash            max_length:16
+flipperone.radio_modem.DeviceInfo.uid                 max_size:8
+
+flipperone.radio_modem.FskConfig.sync_word            max_size:8
+
+flipperone.radio_modem.RxPacket.data                  max_size:255
+flipperone.radio_modem.SendRequest.data               max_size:255
+
+flipperone.radio_modem.RegisterReadResponse.data      max_size:256
+flipperone.radio_modem.RegisterWriteRequest.data      max_size:256
+
+flipperone.radio_modem.Response.error                 max_length:128

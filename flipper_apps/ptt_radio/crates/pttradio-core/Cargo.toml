@@ -1,0 +1,18 @@
+[package]
+name = "pttradio-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The PTT voice radio: modes, packets, codecs, link"
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+prost.workspace = true
+libloading = "0.9"
+radiomodem = { path = "../radiomodem" }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,326 @@
+use super::*;
+
+#[test]
+fn both_pages_are_walked_and_changed_the_same_way() {
+    let mut state = app();
+    state.table = table_with(&["Lowest", "Low", "Medium"]);
+
+    assert_eq!(state.screen, Screen::Main);
+    assert_eq!(
+        state.selected_row(),
+        Row::Frequency,
+        "the page opens on the frequency"
+    );
+
+    state.key(Key::Down);
+    assert_eq!(state.selected_row(), Row::Volume);
+    state.key(Key::Down);
+    assert_eq!(
+        state.selected_row(),
+        Row::Power,
+        "the third row is the transmit power"
+    );
+    state.key(Key::Down);
+    assert_eq!(state.selected_row(), Row::Mode, "the fourth is the preset");
+    state.key(Key::Down);
+    assert_eq!(state.selected_row(), Row::Frequency, "and it wraps");
+
+    state.key(Key::Down);
+    let before = state.stats.volume;
+    state.key(Key::Right);
+    assert_eq!(
+        state.stats.volume,
+        before + VOLUME_STEP as u8,
+        "Right turns the volume up"
+    );
+    state.key(Key::Left);
+    assert_eq!(state.stats.volume, before, "and Left turns it down");
+}
+
+#[test]
+fn the_frequency_steps_from_the_page() {
+    let mut state = app();
+    let before = state.stats.frequency_hz;
+    state.key(Key::Right);
+    assert_eq!(state.stats.frequency_hz, before + FREQ_STEP as u32);
+    state.key(Key::Left);
+    assert_eq!(state.stats.frequency_hz, before);
+}
+
+#[test]
+fn every_row_of_both_pages_moves_its_value_without_a_radio() {
+    for screen in [Screen::Main, Screen::Menu] {
+        let mut state = app();
+        if screen == Screen::Menu {
+            state.key(Key::Run);
+        }
+        let rows: Vec<Row> = state.rows().to_vec();
+        for (index, row) in rows.iter().enumerate() {
+            state.selected = index;
+            let before = state.row_value(*row);
+            state.key(Key::Right);
+            if state.row_value(*row) == before {
+                state.key(Key::Left);
+            }
+            assert_ne!(
+                before,
+                state.row_value(*row),
+                "{row:?} on {screen:?} is dead under both Right and Left"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_picker_walks_and_closes_without_taking_one() {
+    let mut state = app();
+    state.table = table_with(&["Lowest", "Low", "Medium"]);
+    state.selected = 3; // the preset row
+    state.picking = Some(0);
+    state.key(Key::Down);
+    assert_eq!(state.picking, Some(1));
+    state.key(Key::Up);
+    assert_eq!(state.picking, Some(0), "and wraps round the end");
+    state.key(Key::Escape);
+    assert_eq!(
+        state.picking, None,
+        "Escape closes the picker without taking one"
+    );
+    assert_eq!(state.screen, Screen::Main, "and leaves the page alone");
+}
+
+#[test]
+fn a_step_is_drawn_before_the_link_confirms_it() {
+    let mut state = app();
+    let before = state.stats.frequency_hz;
+    state.key(Key::Right);
+    let wanted = before + FREQ_STEP as u32;
+    assert_eq!(
+        state.stats.frequency_hz, wanted,
+        "the step moved the number"
+    );
+    assert_eq!(
+        state.wanted_frequency,
+        Some(wanted),
+        "and the intent was recorded"
+    );
+
+    // A snapshot still carrying the old value must not undo the step: this is what a busy
+    // link does for as long as `Link::set_frequency` waits for the transmitter to go idle.
+    state.stats = live();
+    state.wanted_frequency = Some(wanted);
+    state.tick();
+    assert_eq!(
+        state.stats.frequency_hz, wanted,
+        "the snapshot undid the step"
+    );
+
+    // Once the link agrees, the intent is let go, so a later change from elsewhere is seen.
+    state.stats.frequency_hz = wanted;
+    state.tick();
+    assert_eq!(
+        state.wanted_frequency, None,
+        "a confirmed value keeps no intent"
+    );
+}
+
+#[test]
+fn a_power_step_is_drawn_before_the_link_confirms_it() {
+    let mut state = app();
+    // Power moved to the radio page: it is the setting a transmission is made with.
+    state.screen = Screen::Main;
+    state.selected = 2;
+    assert_eq!(state.selected_row(), Row::Power);
+    let before = state.stats.power_dbm;
+    state.key(Key::Right);
+    // Power wraps rather than stopping at its ceiling, which is deliberate: a row that
+    // silently refuses at the top reads as dead. So the expectation is the wrapped value.
+    let span = crate::POWER_MAX - crate::POWER_MIN + 1;
+    let want = crate::POWER_MIN + (before + POWER_STEP - crate::POWER_MIN).rem_euclid(span);
+    assert_eq!(
+        state.stats.power_dbm, want,
+        "Right steps the power, wrapping at the top"
+    );
+    let wanted = state.stats.power_dbm;
+    state.stats.power_dbm = before;
+    state.wanted_power = Some(wanted);
+    state.tick();
+    assert_eq!(state.stats.power_dbm, wanted);
+}
+
+#[test]
+fn ok_opens_the_list_on_a_row_that_has_one() {
+    let mut state = app();
+    state.table = table_with(&["Lowest", "Low", "Medium"]);
+
+    // A row with no options steps, as it always did.
+    assert_eq!(state.selected_row(), Row::Frequency);
+    let before = state.stats.frequency_hz;
+    state.key(Key::Ok);
+    assert_eq!(state.picking, None, "the frequency has no list");
+    assert_ne!(state.stats.frequency_hz, before, "and Ok still steps it");
+
+    // The mode row's list opens, with the current mode highlighted - the *option* the row
+    // is set to, not the row's own number.
+    //
+    // Those two numbers were the same while the preset was the only row with a list and sat
+    // at index 3 of four, so the bug could not show. It does the moment a second row offers
+    // one, and it showed on the audio rows: they opened highlighting whatever option shared
+    // their row number.
+    state.selected = 3; // Frequency, Volume, Power, Preset
+    assert_eq!(state.selected_row(), Row::Mode);
+    let current = state
+        .options(Row::Mode)
+        .iter()
+        .position(|m| *m == state.row_value(Row::Mode));
+    state.key(Key::Ok);
+    assert_eq!(
+        state.picking, current,
+        "Ok opened the preset's list on the mode it is set to, not on the row's index"
+    );
+    assert_ne!(
+        state.picking,
+        Some(3),
+        "the row's index is not an option index"
+    );
+    assert!(state.view().picker.is_some(), "and the page draws it");
+    // Escape closes it without changing anything.
+    state.key(Key::Escape);
+    assert_eq!(state.picking, None);
+    assert!(state.view().picker.is_none());
+}
+
+#[test]
+fn escape_walks_up_one_level_at_a_time() {
+    let mut state = app();
+    state.table = table_with(&["Lowest", "Low", "Medium"]);
+
+    // A picker closes first.
+    state.selected = 3; // the preset row
+    state.key(Key::Ok);
+    assert!(state.picking.is_some(), "a picker is open");
+    assert!(state.key(Key::Escape), "Escape is handled, not passed on");
+    assert_eq!(state.picking, None, "Escape closed the picker");
+    assert_eq!(state.screen, Screen::Main, "and left the page alone");
+
+    // Then the setup page.
+    state.key(Key::Run);
+    assert_eq!(state.screen, Screen::Menu);
+    assert!(
+        state.key(Key::Escape),
+        "Escape is handled on the setup page"
+    );
+    assert_eq!(
+        state.screen,
+        Screen::Main,
+        "Escape left the setup page for the radio page"
+    );
+
+    // From the radio page there is nothing above it but the launcher.
+    assert!(
+        !state.key(Key::Escape),
+        "Escape from the radio page leaves the app"
+    );
+}
+
+#[test]
+fn back_is_not_the_apps_key() {
+    let mut state = app();
+    state.key(Key::Run);
+    assert_eq!(state.screen, Screen::Menu);
+
+    // Back changes nothing: flipctl keeps the key, and an app that also acted on it would
+    // move a page behind the user's back while the switch happened.
+    let handled = state.key(Key::Back);
+    assert_eq!(state.screen, Screen::Menu, "Back did not move the page");
+    assert!(handled, "Back is not a way out of the app either");
+}
+
+#[test]
+fn a_dialog_is_dismissed_by_the_next_press_and_only_that() {
+    let mut state = app();
+    state.fail("audio: only one device on this host".to_owned());
+    assert!(
+        !state.view().dialog.is_empty(),
+        "the failure earned a dialog"
+    );
+
+    let before = state.stats.frequency_hz;
+    assert!(
+        state.key(Key::Right),
+        "the press is consumed, not passed on"
+    );
+    assert!(state.view().dialog.is_empty(), "and the dialog is gone");
+    assert_eq!(
+        state.stats.frequency_hz, before,
+        "the press did not also move the row it was dismissed over"
+    );
+
+    // Any key dismisses it, not just the two that used to mean something here.
+    for key in [
+        Key::Ok,
+        Key::Back,
+        Key::Escape,
+        Key::Up,
+        Key::Down,
+        Key::Run,
+        Key::Ptt,
+    ] {
+        let mut state = app();
+        state.fail("audio: only one device on this host".to_owned());
+        assert!(
+            state.key(key),
+            "{key:?} was passed on instead of dismissing"
+        );
+        assert!(
+            state.view().dialog.is_empty(),
+            "{key:?} did not dismiss the dialog"
+        );
+    }
+}
+
+#[test]
+fn a_new_failure_earns_a_new_dialog() {
+    let mut state = app();
+    state.fail("audio: only one device on this host".to_owned());
+    state.key(Key::Ok);
+    assert!(state.view().dialog.is_empty());
+    state.fail("frequency: the modem refused".to_owned());
+    assert!(
+        !state.view().dialog.is_empty(),
+        "the second failure is shown too"
+    );
+}
+
+#[test]
+fn the_audio_rows_open_a_list_of_devices() {
+    let mut state = app();
+    // The setup page's rows: Frequency, Mode, Dsp, AudioOut, AudioIn, ...
+    let audio_out = (0..crate::SETTINGS.len())
+        .find(|i| crate::SETTINGS[*i] == Row::AudioOut)
+        .expect("the setup page has an output row");
+    state.screen = Screen::Menu;
+    state.selected = audio_out;
+    assert_eq!(state.selected_row(), Row::AudioOut);
+
+    // The row offers options, so Ok opens them rather than stepping the value.
+    let options = state.options(Row::AudioOut);
+    assert!(
+        !options.is_empty(),
+        "the output row offers the host's devices"
+    );
+    state.key(Key::Ok);
+    assert!(state.picking.is_some(), "Ok opened the device list");
+    let picker = state.view().picker.expect("the page draws the list");
+    assert_eq!(
+        picker.title,
+        crate::row_name(Row::AudioOut),
+        "the list is named after its row"
+    );
+
+    // Escape closes it and changes nothing.
+    let before = state.audio_out.clone();
+    state.key(Key::Escape);
+    assert_eq!(state.picking, None);
+    assert_eq!(state.audio_out, before, "closing the list picked nothing");
+}

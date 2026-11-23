@@ -1,0 +1,20 @@
+[submodule "firmware/lib/freertos/FreeRTOS-Kernel"]
+	path = firmware/lib/freertos/FreeRTOS-Kernel
+	url = https://github.com/raspberrypi/FreeRTOS-Kernel.git
+[submodule "firmware/lib/pico-kvstore"]
+	path = firmware/lib/pico-kvstore
+	url = https://github.com/oyama/pico-kvstore.git
+[submodule "firmware/lib/nanopb"]
+	path = firmware/lib/nanopb
+	url = https://github.com/nanopb/nanopb.git
+[submodule "firmware/lib/corelibs"]
+	path = firmware/lib/corelibs
+	url = https://github.com/flipperdevices/fbtng-corelibs.git
+[submodule "flipper_apps/ptt_radio/vendor/flipctl-slint"]
+	path = flipper_apps/ptt_radio/vendor/flipctl-slint
+	url = https://github.com/flipperdevices/flipctl-slint.git
+	branch = nm/portrait_ui
+[submodule "flipper_apps/ptt_radio/vendor/codec2"]
+	path = flipper_apps/ptt_radio/vendor/codec2
+	url = https://github.com/drowe67/codec2-dev.git
+	branch = master

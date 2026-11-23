@@ -1,0 +1,343 @@
+// FlipperOne Radio Modem - host <-> device RPC protocol (proto3)
+//
+// Transport framing (see lib/framing): each RpcFrame message is serialized,
+// prefixed with CRC-16/CCITT-FALSE (little endian) of the serialized bytes,
+// COBS-encoded and terminated with a 0x00 delimiter byte:
+//
+//   [COBS(pb_bytes(RpcFrame) || crc16_le) || 0x00]
+//
+// Host -> device direction carries Frame.request only.
+// Device -> host direction carries Frame.response and Frame.event.
+//
+// Radio payload data is transferred as-is in SendRequest.data / RxPacket.data.
+
+syntax = "proto3";
+
+package flipperone.radio_modem;
+
+// Overall result of a request.
+enum Status {
+    STATUS_OK = 0;
+    STATUS_ERROR = 1;
+    STATUS_INVALID_PARAMETER = 2;
+    STATUS_BUSY = 3;
+    STATUS_TIMEOUT = 4;
+    STATUS_UNSUPPORTED = 5;
+    STATUS_RADIO_ERROR = 6;
+}
+
+// Modulation type of the radio.
+enum Modulation {
+    MODULATION_LORA = 0;
+    MODULATION_FSK = 1;
+}
+
+// Current radio state.
+enum RadioState {
+    RADIO_STATE_IDLE = 0;
+    RADIO_STATE_RX = 1;
+    RADIO_STATE_TX = 2;
+}
+
+// PA ramp time, SetTxParams parameter 2.
+enum PaRamp {
+    PA_RAMP_10US = 0;
+    PA_RAMP_20US = 1;
+    PA_RAMP_40US = 2;
+    PA_RAMP_80US = 3;
+    PA_RAMP_200US = 4;
+    PA_RAMP_800US = 5;
+    PA_RAMP_1700US = 6;
+    PA_RAMP_3400US = 7;
+}
+
+// LoRa coding rate.
+enum LoraCodingRate {
+    LORA_CR_4_5 = 0;
+    LORA_CR_4_6 = 1;
+    LORA_CR_4_7 = 2;
+    LORA_CR_4_8 = 3;
+}
+
+// GFSK data shaping filter.
+enum FskShaping {
+    FSK_SHAPING_NONE = 0;
+    FSK_SHAPING_BT_0_3 = 1;
+    FSK_SHAPING_BT_0_5 = 2;
+    FSK_SHAPING_BT_0_7 = 3;
+    FSK_SHAPING_BT_1_0 = 4;
+}
+
+// GFSK minimum preamble detector length.
+enum FskPreambleDetect {
+    FSK_PREAMBLE_DETECT_OFF = 0;
+    FSK_PREAMBLE_DETECT_8 = 1;
+    FSK_PREAMBLE_DETECT_16 = 2;
+    FSK_PREAMBLE_DETECT_24 = 3;
+    FSK_PREAMBLE_DETECT_32 = 4;
+}
+
+// GFSK packet CRC type.
+enum FskCrcType {
+    FSK_CRC_OFF = 0;
+    FSK_CRC_1_BYTE = 1;
+    FSK_CRC_2_BYTE = 2;
+    FSK_CRC_1_BYTE_INVERTED = 3;
+    FSK_CRC_2_BYTE_INVERTED = 4;
+}
+
+// LoRa modulation and packet parameters.
+message LoraConfig {
+    uint32 spreading_factor = 1; // 5..12
+    uint32 bandwidth_hz = 2; // 7800..500000, supported values only
+    LoraCodingRate coding_rate = 3;
+    bool low_data_rate_optimize = 4;
+    uint32 sync_word = 5; // byte written to LoRa sync word register (0x12 private, 0x34 public)
+    bool crc_enabled = 6;
+    bool implicit_header = 7;
+    bool iq_inverted = 8;
+    uint32 symb_num_timeout = 9; // 0 = disabled
+}
+
+// GFSK modulation and packet parameters.
+message FskConfig {
+    uint32 bit_rate = 1; // bps
+    uint32 frequency_deviation = 2; // Hz
+    uint32 rx_bandwidth = 3; // Hz, supported values only
+    FskShaping shaping = 4;
+    FskPreambleDetect preamble_detect = 5;
+    bytes sync_word = 6; // 0..8 bytes
+    FskCrcType crc = 7;
+    uint32 crc_seed = 8;
+    uint32 crc_poly = 9;
+    bool whitening = 10;
+    uint32 whitening_seed = 11;
+}
+
+// Frequency hopping schedule. The channel grid is derived from
+// [freq_min, freq_max] and the hop order from the seed, so both link ends
+// generate the same sequence without exchanging it: one permutation of the
+// grid, the sync channel first. The radio hops after `hop_packets` packets on
+// a channel - one packet slot is the airtime plus a small turn-around.
+message FhssConfig {
+    bool enabled = 1;
+    uint32 freq_min = 2; // Hz, frequency of channel 0
+    uint32 freq_max = 3; // Hz, frequency of channel channels - 1
+    uint32 channels = 4; // 2..64, evenly spaced over [freq_min, freq_max]
+    uint32 seed = 5; // hop sequence seed, must match on both ends
+    uint32 hop_packets = 6; // 1..255, packets sent on one channel before hopping
+}
+
+// Full SX1262 radio configuration. Applied atomically.
+// Fixed by the board design and therefore not part of the protocol:
+// TCXO voltage/delay, regulator mode, DIO2 RF switch control, the PA
+// configuration (duty cycle / HP max) and the fallback mode. They live in
+// `targets/<target>/config/board_config.h`.
+message RadioConfig {
+    Modulation modulation = 1;
+    uint32 frequency = 2; // Hz
+    sint32 tx_power = 3; // dBm, -9..22, PA configuration is fixed by the board
+    PaRamp tx_ramp = 4;
+    bool rx_boosted_gain = 12;
+    uint32 preamble_length = 13; // symbols (LoRa) or bits (GFSK)
+    bool fixed_length = 14;
+    uint32 payload_length = 15; // 0..255, fixed/implicit packet length
+    oneof modem_config {
+        LoraConfig lora = 16;
+        FskConfig fsk = 17;
+    }
+    FhssConfig fhss = 18;
+}
+
+// Radio counters and last measurement values.
+message RadioStats {
+    RadioState state = 1;
+    uint32 uptime = 2; // ms since boot
+    uint32 tx_packets = 3;
+    uint32 tx_bytes = 4;
+    uint32 tx_errors = 5;
+    uint32 rx_packets = 6;
+    uint32 rx_bytes = 7;
+    uint32 rx_crc_errors = 8;
+    uint32 rx_timeouts = 9;
+    uint32 rx_dropped = 10;
+    uint32 tx_queue_drops = 11;
+    uint32 tx_queue_depth = 12;
+    float rssi = 13; // dBm, last received packet
+    float snr = 14; // dB, last received LoRa packet
+    sint32 frequency_error = 15; // Hz, last received LoRa packet
+    uint32 last_rx_timestamp = 16; // ms since boot
+    uint32 rx_header_errors = 17; // LoRa/GFSK header (sync word / length) errors
+    uint32 fhss_index = 18; // position in the hop sequence
+    uint32 fhss_channel = 19; // channel index of the current slot, 0xFF when off
+    uint32 fhss_frequency = 20; // carrier of the current slot, Hz
+    uint32 fhss_hops = 21; // slots served since the hop engine started
+    bool fhss_locked = 22; // receiver is aligned with the transmitter
+}
+
+// Received radio packet, pushed to the host as an event. Payload is as-is.
+message RxPacket {
+    bytes data = 1; // 0..255 bytes
+    float rssi = 2; // dBm
+    float snr = 3; // dB (LoRa only)
+    sint32 frequency_error = 4; // Hz (LoRa only)
+    uint32 timestamp = 5; // ms since boot
+    bool crc_ok = 6;
+    uint32 sequence = 7; // running counter, increments per received packet
+    uint32 channel = 8; // FHSS channel index, 0xFF when hopping is off
+    uint32 frequency = 9; // carrier the packet was received on, Hz
+}
+
+// Transmission completion notification, pushed as an event.
+message TxDone {
+    uint32 tx_id = 1; // echoed from SendRequest
+    uint32 timestamp = 2; // ms since boot
+    uint32 airtime = 3; // us, measured time on air
+    Status status = 4;
+    uint32 queue_depth = 5;
+}
+
+message PingRequest {
+    bytes payload = 1;
+}
+
+message PingResponse {
+    bytes payload = 1;
+}
+
+message GetDeviceInfoRequest {}
+
+message DeviceInfo {
+    uint32 protocol_version = 1;
+    string firmware_version = 2;
+    string git_hash = 3;
+    uint32 target = 4;
+    bytes uid = 5; // unique chip id
+    uint32 max_payload = 6;
+    uint32 capabilities = 7;
+    uint32 uptime = 8; // ms since boot
+}
+
+// DeviceInfo capability bits
+// CAP_LORA     = 0x01
+// CAP_FSK      = 0x02
+// CAP_TCXO     = 0x04
+// CAP_RAW_REG  = 0x08
+// CAP_STATS    = 0x10
+
+message GetRadioConfigRequest {}
+
+message SetRadioConfigRequest {
+    // Applied atomically. Resets the TX queue and stops reception,
+    // the host must re-arm Rx afterwards.
+    RadioConfig config = 1;
+}
+
+message RadioConfigResponse {
+    RadioConfig config = 1; // configuration applied on the device
+}
+
+message SendRequest {
+    bytes data = 1; // 1..255 bytes, transferred as-is
+    uint32 tx_id = 2; // echoed in TxDone
+    uint32 timeout = 3; // ms, 0 = device default
+}
+
+message SendResponse {
+    uint32 queue_depth = 1;
+}
+
+message RxStartRequest {
+    // Reception stops on its own when the timeout expires and the host must
+    // call RxStart again. Applies to Rx in general, not only to single mode.
+    uint32 timeout = 1; // ms, 0 = continuous
+    bool single = 2; // stop after the first received packet
+}
+
+message RxStopRequest {}
+
+message GetStatsRequest {}
+
+message ResetStatsRequest {}
+
+// Periodic stats push. When period_ms is non-zero the device pushes
+// Event.stats at that interval (default 1000 ms). 0 disables the push.
+message SetStatsPeriodRequest {
+    uint32 period_ms = 1;
+}
+
+message SetStatsPeriodResponse {
+    uint32 period_ms = 1; // period applied on the device
+}
+
+message RegisterReadRequest {
+    uint32 address = 1;
+    uint32 length = 2; // 1..256
+}
+
+message RegisterReadResponse {
+    bytes data = 1;
+}
+
+message RegisterWriteRequest {
+    uint32 address = 1;
+    bytes data = 2; // 1..256 bytes
+}
+
+message ResetRadioRequest {} // hardware reset, configuration is re-applied
+
+message SleepRequest {} // enter radio sleep mode
+
+message BootloaderRequest {} // reboot into the USB bootloader (BOOTSEL)
+
+message Request {
+    uint32 id = 1;
+    oneof request {
+        PingRequest ping = 2;
+        GetDeviceInfoRequest get_device_info = 3;
+        GetRadioConfigRequest get_radio_config = 4;
+        SetRadioConfigRequest set_radio_config = 5;
+        SendRequest send = 6;
+        RxStartRequest rx_start = 7;
+        RxStopRequest rx_stop = 8;
+        GetStatsRequest get_stats = 9;
+        ResetStatsRequest reset_stats = 10;
+        RegisterReadRequest register_read = 11;
+        RegisterWriteRequest register_write = 12;
+        ResetRadioRequest reset_radio = 13;
+        SleepRequest sleep = 14;
+        BootloaderRequest bootloader = 15;
+        SetStatsPeriodRequest set_stats_period = 16;
+    }
+}
+
+message Response {
+    uint32 id = 1; // matches Request.id
+    Status status = 2;
+    string error = 3; // optional error description
+    oneof response {
+        PingResponse ping = 4;
+        DeviceInfo device_info = 5;
+        RadioConfigResponse radio_config = 6;
+        SendResponse send = 7;
+        RadioStats stats = 8;
+        RegisterReadResponse register_read = 9;
+        SetStatsPeriodResponse stats_period = 10;
+    }
+}
+
+message Event {
+    oneof event {
+        RxPacket rx_packet = 1;
+        TxDone tx_done = 2;
+        RadioStats stats = 3;
+    }
+}
+
+message Frame {
+    oneof frame {
+        Request request = 1;
+        Response response = 2;
+        Event event = 3;
+    }
+}

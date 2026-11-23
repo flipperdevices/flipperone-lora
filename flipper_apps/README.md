@@ -1,0 +1,38 @@
+# Application examples
+
+Each application lives in its own sub-folder. All of them talk to the
+firmware over the RPC USB CDC interface using the protobuf protocol
+described in `protobuf/radio_modem.proto`.
+
+## Common library
+
+`common/radiomodem/` is a small shared Python package:
+
+- `framing.py` - stream framing (COBS + CRC-16/CCITT-FALSE), mirrors `lib/framing`
+- `transport.py` - serial transport with port autodetection
+- `client.py` - `RadioModemClient`, request/response RPC with async events
+- `generated/radio_modem_pb2.py` - generated protobuf bindings
+
+Add `flipper_apps/common` to `PYTHONPATH` (or `sys.path`) to use it; the
+applications below do that for you on import.
+
+## Requirements
+
+```sh
+pip install protobuf pyserial            # radio_sniffer, and the RPC test suite
+```
+
+## Applications
+
+- [radio_sniffer/](radio_sniffer/) - listen to all packets on a channel
+- [ptt_radio/](ptt_radio/) - PTT radio, in Rust: `radiomodem` (the RPC client),
+  `pttradio-core` (modes, codecs, the link), a terminal panel and a Flipper One
+  panel app. No Python dependencies; see its own README.
+
+## Tests
+
+```sh
+python -m pytest ../firmware/tests/python      # RPC framing + client (fake device on a pty)
+cd ptt_radio && cargo test --workspace         # the Rust crates, no hardware needed
+cd ptt_radio/crates/pttradio-app && cargo test  # the panel app, headlessly
+```

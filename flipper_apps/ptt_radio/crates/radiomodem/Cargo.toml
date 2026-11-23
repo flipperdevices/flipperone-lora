@@ -1,0 +1,18 @@
+[package]
+name = "radiomodem"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "RPC client for the FlipperOne radio modem (COBS + protobuf)"
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+prost.workspace = true
+serde.workspace = true
+
+[build-dependencies]
+prost-build = "0.14"
+
+[dev-dependencies]
+serde_json.workspace = true

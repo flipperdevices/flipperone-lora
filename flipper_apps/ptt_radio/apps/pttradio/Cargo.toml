@@ -1,0 +1,41 @@
+[workspace]
+
+[package]
+name = "pttradio-app"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "PTT Radio: the PTT radio panel on the Flipper One"
+
+# A crate is the app, and a workspace of its own: every flipctl app is, so cargo
+# does not take it for a member of the one around it. The framework comes by path
+# from `vendor/flipctl-slint`, which `scripts/vendor_flipctl.sh` puts there.
+[dependencies]
+flipctl-app = { path = "../../vendor/flipctl-slint/crates/flipctl-app" }
+pttradio-core = { path = "../../crates/pttradio-core" }
+anyhow = "1"
+# The app's own settings file, and nothing else: the core already carries serde for its
+# image config, so this is the same dependencies the app inherits rather than new ones.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = { version = "1.17", default-features = false, features = [
+    "compat-1-2", "backend-winit-wayland", "renderer-software", "std" ] }
+
+[build-dependencies]
+flipctl-app = { path = "../../vendor/flipctl-slint/crates/flipctl-app", features = ["build"] }
+
+[dev-dependencies]
+flipctl-app = { path = "../../vendor/flipctl-slint/crates/flipctl-app", features = ["render"] }
+# The panel's own renderer, for the tests: they draw the page headlessly and read
+# the pixels back, which is the only way to check a layout without the device.
+# Tests only, so an app built on the device never compiles it.
+flipper-ui = { path = "../../vendor/flipctl-slint/crates/flipper-ui", default-features = false, features = ["slint"] }
+png = "0.17"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

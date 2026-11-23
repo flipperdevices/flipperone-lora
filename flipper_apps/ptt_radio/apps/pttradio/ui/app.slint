@@ -1,0 +1,436 @@
+// The PTT Radio screen: a portrait page, laid out in Slint and turned onto the panel.
+//
+// The page is 144 across and 256 down. flipctl turns the finished frame onto the 256x144
+// panel, in the renderer's own inner loop rather than by resampling a picture, so what is
+// drawn here is what the panel gets: the glyphs are rasterised at the orientation they end
+// up in. `crates/flipctl-app/src/portrait.rs` says why the turn has to be flipctl's and
+// cannot be `transform-rotation` here.
+//
+// Nothing in this file is measured. `src/view/` works out every number - the block's
+// height, where the readout's cells fall, how wide a chip is - and this draws what it
+// returns. That is the framework's rule (docs/apps.md, "Geometry and measurement in Rust,
+// drawing in Slint") and it is what lets a test read a layout as numbers.
+import { FlipperTheme } from "@theme";
+import { PortraitShell, AppKeys, PanelStatus } from "@app/shell.slint";
+import { DropLine, DropPicker, DropRow, DropItem, DropView } from "@flipctl/dropdown.slint";
+import { SelectorFrame } from "@flipctl/frame.slint";
+import { Modal } from "@flipctl/modal.slint";
+
+// `AppKeys` goes back out because `attach!` in Rust reaches the app's compiled global by
+// this module's name: a page that binds the global needs no forwarding of its own.
+export { AppKeys, DropRow, DropItem, DropView, PanelStatus }
+
+// The inks a shape or a label can take, by number, so a shape can say which token it is
+// drawn in without a colour crossing the boundary. The numbers are `view.rs`'s.
+global Inks {
+    public pure function of(n: int) -> color {
+        if n == 1 { return FlipperTheme.white; }
+        if n == 2 { return FlipperTheme.status_dim; }
+        return FlipperTheme.black;
+    }
+}
+
+// A chamfered box: filled, outlined or both. `fill` -1 is no fill.
+//
+// Drawn with the framework's `SelectorFrame` rather than a `Rectangle` with a
+// `border-radius`, because the corner is a 45-degree stair and the drop shadow falls
+// outside the shape's own bounds, which a radius cannot express.
+export struct Frame {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    radius: length,
+    fill: int,
+    stroke: bool,
+    shadow: bool,
+}
+
+// Text at a place. `size` 16 is a row's and 32 the enlarged readout; the pixel faces are
+// clean at both and antialias at anything between, which is why 32 is the only other size.
+export struct Label {
+    x: length,
+    y: length,
+    text: string,
+    face: int,
+    size: int,
+    ink: int,
+}
+
+// One character of the readout, on its own cell.
+export struct Glyph {
+    x: length,
+    y: length,
+    text: string,
+    ink: int,
+}
+
+export struct Scale {
+    x: length,
+    y: length,
+    w: length,
+    // The ink the filled part is drawn in: the block's own when the scale sits inside it, so
+    // the bar stays visible while the block is inverted for a transmission.
+    ink: int,
+    // How many pixels of the bar are filled, from its left end. The rest is drawn dim to the
+    // same width, so the scale always reaches the end of its row.
+    filled: length,
+}
+
+// One column of the level graph: a bar from the floor up to its reading.
+export struct Bar {
+    x: length,
+    y: length,
+    h: length,
+    ink: int,
+}
+
+export struct Stat {
+    x: length,
+    y: length,
+    // The column's width: a value is right-aligned inside it, and the columns are not
+    // half the page - see `statistics_at` in view.rs.
+    w: length,
+    name: string,
+    value: string,
+}
+
+// A tick scale: a hairline, and marks on it that the level has reached.
+// A `Rectangle` and not a bare `component`: a component with no base has no size, and a
+// zero-sized parent clips its children away without a word. That is how the scales went
+// missing while every number and every test said they were there.
+component TickScale inherits Rectangle {
+    in property <Scale> scale;
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    // The bar's dim rest, drawn first so the filled part covers it where they overlap. Full
+    // width on purpose: the scale has to reach the end of its row, which is what the mock
+    // draws and what makes two meters line up.
+    Rectangle {
+        x: root.scale.x;
+        y: root.scale.y;
+        width: root.scale.w;
+        height: 3px;
+        background: Inks.of(2);
+    }
+
+    // The filled part: one solid band from the left, ending where the reading is.
+    Rectangle {
+        x: root.scale.x;
+        y: root.scale.y;
+        width: root.scale.filled;
+        height: 3px;
+        background: Inks.of(root.scale.ink);
+    }
+}
+
+// Everything the page positions itself, in one place: the boxes, the label text and the
+// readout's cells. A layer rather than three siblings so the drawing order is the order
+// `view.rs` built: boxes first, then glyphs, then labels over them.
+component Layer inherits Rectangle {
+    in property <[Frame]> frames;
+    in property <[Label]> labels;
+    in property <[Glyph]> glyphs;
+    in property <[Scale]> scales;
+    in property <[Bar]> bars;
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    for f in root.frames: SelectorFrame {
+        x: f.x;
+        y: f.y;
+        frame_w: f.w;
+        frame_h: f.h;
+        radius: f.radius;
+        filled: f.fill >= 0;
+        fill_color: Inks.of(f.fill);
+        // A rule or a hairline has no corners to draw a shadow under.
+        stroke: f.stroke;
+        stroke_color: Inks.of(0);
+        shadow: f.shadow;
+    }
+
+    // The level graph's columns, over the scales' own pass so a bar is never hidden by
+    // a scale drawn after it.
+    for b in root.bars: Rectangle {
+        x: b.x;
+        y: b.y;
+        width: 2px;
+        height: b.h;
+        background: Inks.of(b.ink);
+    }
+
+    for s in root.scales: TickScale {
+        scale: s;
+    }
+
+    // The readout, one cell per character.
+    for g in root.glyphs: Text {
+        x: g.x;
+        y: g.y;
+        text: g.text;
+        font-size: 32px;
+        font-family: "HaxrCorp 4090";
+        color: Inks.of(g.ink);
+    }
+
+    for l in root.labels: Text {
+        x: l.x;
+        y: l.y;
+        text: l.text;
+        font-size: l.size * 1px;
+        font-family: l.face == 1 ? "Busy9px" : "HaxrCorp 4090";
+        color: Inks.of(l.ink);
+    }
+}
+
+// The statistics: two columns of name-and-value, in the row face so they read as asides
+// rather than as the settings above them.
+component Stats inherits Rectangle {
+    in property <[Stat]> stats;
+
+    // A container with no size clips its children away, and the statistics are the part of
+    // the page nobody notices is missing: the render still passes every other check.
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    for s in root.stats: Rectangle {
+        x: s.x;
+        y: s.y;
+        // The column's own width, from `view.rs`. It was `50%` here while the two columns
+        // started `CW / 2` apart, and `CW` is the page less its margins - so the left
+        // column was five pixels wider than the space it had and its right-aligned value
+        // printed into the right column's name.
+        width: s.w;
+        height: 13px;
+        background: transparent;
+
+        Text {
+            x: 0;
+            y: 0;
+            text: s.name;
+            font-size: 16px;
+            font-family: "HaxrCorp 4090";
+            color: Inks.of(0);
+        }
+
+        // The value is right-aligned to its column, measured by Slint's own layout: the
+        // string is the app's and may end in a space, which a hidden-Text measurement
+        // would drop a pixel of.
+        Text {
+            x: parent.width - self.width;
+            y: 0;
+            text: s.value;
+            font-size: 16px;
+            font-family: "HaxrCorp 4090";
+            color: Inks.of(2);
+        }
+    }
+}
+
+// The corner mark that names the soft key opening the setup page.
+//
+// Not a box: `example.png` draws three strokes and nothing else - a horizontal line from the
+// page's left edge, a four-step chamfer down and to the right, and a vertical line that runs
+// from the chamfer to the page's bottom edge. It is the corner of a bracket, open on the two
+// sides that face the page, so it frames the arrow without boxing it in.
+//
+// The arrow inside points left, toward the key it names: the soft keys are on the panel's
+// bottom edge, and a turned page sees that edge as its own left columns.
+component MenuArrow inherits Rectangle {
+    in property <bool> shown: true;
+    in property <color> ink;
+
+    // The bracket's corner, in page coordinates.
+    x: 0px;
+    y: 205px;
+    width: 18px;
+    height: 51px;
+    background: transparent;
+    visible: root.shown;
+
+    // The horizontal stroke: from the page's left edge to where the chamfer begins. One
+    // pixel: the mock is the same page at 4.43x, so its five native rows are this one.
+    Rectangle {
+        x: 0;
+        y: 4px;
+        width: 14px;
+        height: 1px;
+        background: root.ink;
+    }
+
+    // The chamfer: three steps of one pixel, walking right and down, from where the
+    // horizontal stops to where the vertical starts. Three is what the mock shows: its corner
+    // occupies three page rows between the two strokes, one pixel further right on each.
+    for i in [0, 1, 2]: Rectangle {
+        x: (14 + i) * 1px;
+        y: (5 + i) * 1px;
+        width: 1px;
+        height: 1px;
+        background: root.ink;
+    }
+
+    // The vertical stroke: from the chamfer's foot to the page's last row, so the bracket is
+    // open on the two sides that face into the page.
+    Rectangle {
+        x: 16px;
+        y: 8px;
+        width: 1px;
+        height: root.height - 8px;
+        background: root.ink;
+    }
+
+    // The arrow, inside the bracket and pointing left: nine rows, one to five and back to
+    // one, a wedge that grows a pixel a row to its widest and tapers the same way.
+    for i in [0, 1, 2, 3, 4, 5, 6, 7, 8]: Rectangle {
+        // One term per row, written out: a nested conditional is unreadable, and every row is
+        // a design value rather than something to derive.
+        property <int> len: i == 0 ? 1
+            : i == 1 ? 2
+            : i == 2 ? 3
+            : i == 3 ? 4
+            : i == 4 ? 5
+            : i == 5 ? 4
+            : i == 6 ? 3
+            : i == 7 ? 2
+            : 1;
+        x: 6px;
+        y: (25 + i) * 1px;
+        width: self.len * 1px;
+        height: 1px;
+        background: root.ink;
+    }
+
+}
+
+export component AppWindow inherits PortraitShell {
+    // There is no `page` property: the two pages are two different sets of lists, worked out
+    // by `view.rs` and copied in wholesale, so which page is showing is already said by what
+    // is in them. A `page` int that nothing reads is a property that looks like it does
+    // something.
+    in property <[Frame]> frames;
+    in property <[Label]> labels;
+    in property <[Glyph]> glyphs;
+    in property <[Scale]> scales;
+    in property <[Bar]> bars;
+    in property <[Stat]> stats;
+    // Whether the page has a menu to open, and so whether the arrow is drawn.
+    in property <bool> menu_hint;
+
+    // The settings rows, as flipctl's dropdown takes them, and the cursor among them.
+    in property <[DropRow]> rows;
+    in property <length> chip_w;
+    in property <int> selected: -1;
+
+    // The picker's own title is drawn by `DropPicker` from `view.title`, over the wash it
+    // lays down. There used to be a second copy here, two pixels lower, which is what made
+    // the row's name read as a doubled line.
+
+    // The cursor's frame, laid out by `view.rs` so its edges are numbers a test can read.
+    in property <bool> has_selector;
+    in property <length> sel_y;
+
+    // The picker over a row, when one is open. Its frame, its options and its own selector
+    // all come from `flipper_ui::dropdown`, which is where a picker's geometry lives.
+    in property <bool> picking;
+    in property <DropView> view;
+    in property <[DropItem]> items;
+
+    // Which soft key is shown pressed, kept so a page that draws its own row can use it.
+    in property <int> pressed_slot: -1;
+
+    // An error the page has to say out loud, already wrapped to the dialog's own width.
+    in property <[string]> dialog;
+    // The dialog's frame, worked out in `view.rs` beside the width its text is wrapped to.
+    in property <length> dialog_x;
+    in property <length> dialog_y;
+    in property <length> dialog_w;
+
+    callback keyed(string, bool);
+    key(text, down) => {
+        root.keyed(text, down);
+    }
+
+    background: FlipperTheme.white;
+
+    // Everything the page draws, under the strip flipctl paints along its top edge.
+    Layer {
+        frames: root.frames;
+        labels: root.labels;
+        glyphs: root.glyphs;
+        scales: root.scales;
+        bars: root.bars;
+    }
+
+    Stats {
+        stats: root.stats;
+    }
+
+    // The settings rows are flipctl's own, at their own width: a chip here and a chip on
+    // the voice recorder are the same pixels, which is what makes the page look like the
+    // device rather than like an app on it.
+    for row in root.rows: DropLine {
+        line: row;
+        chip_w: root.chip_w;
+    }
+
+    // The cursor's frame, in the framework's own shape: one pixel of outline with a drop
+    // shadow, around the whole row. Its top comes from `view.rs`, which is where the row
+    // positions are worked out, and its width is the page's own -- `panel_h` is the page's
+    // width and `panel_w` its height, which is exactly the kind of thing worth naming once
+    // rather than writing a number for.
+    if root.has_selector: SelectorFrame {
+        x: 2px;
+        y: root.sel_y;
+        frame_w: FlipperTheme.panel_h - 4px;
+        frame_h: FlipperTheme.drop_selector_h;
+        radius: 3px;
+        filled: false;
+        stroke: true;
+        shadow: true;
+    }
+
+    // A picker over a chip: the wash, the frame that grows out of the chip, and the
+    // options. Every number comes from `dropdown::picker_in`, which is also where the
+    // options were cut to the chip; the title stays on its row, which is drawn again over
+    // the wash so it reads as the row being changed.
+    if root.picking: DropPicker {
+        view: root.view;
+        items: root.items;
+        chip_w: root.chip_w;
+    }
+
+    // The arrow says the right soft key opens the setup page, so it is drawn on the page that
+    // has one. On the setup page the same key goes the other way, which the footer already
+    // says in words.
+    MenuArrow {
+        shown: root.menu_hint;
+        ink: Inks.of(0);
+    }
+
+    if root.dialog.length > 0: Modal {
+        lines: root.dialog;
+        left_label: "";
+        right_label: "";
+        pressed_slot: root.pressed_slot;
+        // The panel's dialog box is 224 wide inside a 16px margin, which is a 256-wide
+        // panel's: on a 144-wide page it ran off the right edge and the text with it. These
+        // come from `view.rs`, which also decides how wide the text was wrapped, so the box
+        // and its contents cannot disagree.
+        frame_x: root.dialog_x;
+        frame_y: root.dialog_y;
+        frame_w: root.dialog_w;
+        frame_h: 24px + root.dialog.length * 11px;
+        line_h: 11px;
+    }
+}

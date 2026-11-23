@@ -1,0 +1,8 @@
+# Build output: the workspace's own target, the app's (a workspace of its own), the
+# cross build's, and the codec2 build's.
+target/
+apps/pttradio/target/
+
+# Python bytecode from the test harness.
+__pycache__/
+*.pyc

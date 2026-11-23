@@ -1,0 +1,158 @@
+#include "cli_ansi.h"
+
+typedef enum {
+    CliAnsiParserStateInitial,
+    CliAnsiParserStateEscape,
+    CliAnsiParserStateEscapeBrace,
+    CliAnsiParserStateEscapeBraceNumber,
+    CliAnsiParserStateEscapeBraceOneSemicolon,
+    CliAnsiParserStateEscapeBraceOneSemicolonModifiers,
+} CliAnsiParserState;
+
+struct CliAnsiParser {
+    CliAnsiParserState state;
+    CliModKey modifiers;
+    uint8_t number;
+};
+
+CliAnsiParser* cli_ansi_parser_alloc(void) {
+    CliAnsiParser* parser = malloc(sizeof(CliAnsiParser));
+    parser->state = CliAnsiParserStateInitial;
+    parser->modifiers = CliModKeyNo;
+    parser->number = 0;
+    return parser;
+}
+
+void cli_ansi_parser_free(CliAnsiParser* parser) {
+    free(parser);
+}
+
+/**
+ * @brief Converts a single character representing a special key into the enum
+ * representation
+ */
+static CliKey cli_ansi_key_from_mnemonic(char c) {
+    switch(c) {
+    case 'A':
+        return CliKeyUp;
+    case 'B':
+        return CliKeyDown;
+    case 'C':
+        return CliKeyRight;
+    case 'D':
+        return CliKeyLeft;
+    case 'F':
+        return CliKeyEnd;
+    case 'H':
+        return CliKeyHome;
+    default:
+        return CliKeyUnrecognized;
+    }
+}
+
+/**
+ * @brief Converts the numeric parameter of a `<ESC> [ <n> ~` sequence into
+ * the enum representation
+ */
+static CliKey cli_ansi_key_from_number(uint8_t n) {
+    switch(n) {
+    case 3:
+        return CliKeyDelete;
+    default:
+        return CliKeyUnrecognized;
+    }
+}
+
+#define PARSER_RESET_AND_RETURN(parser, modifiers_val, key_val) \
+    do {                                                        \
+        parser->state = CliAnsiParserStateInitial;              \
+        return (CliAnsiParserResult){                           \
+            .is_done = true,                                    \
+            .result = (CliKeyCombo){                            \
+                .modifiers = modifiers_val,                     \
+                .key = key_val,                                 \
+            }};                                                 \
+    } while(0);
+
+CliAnsiParserResult cli_ansi_parser_feed(CliAnsiParser* parser, char c) {
+    switch(parser->state) {
+    case CliAnsiParserStateInitial:
+        // <key> -> <key>
+        if(c != CliKeyEsc) PARSER_RESET_AND_RETURN(parser, CliModKeyNo, c); // -V1048
+
+        // <ESC> ...
+        parser->state = CliAnsiParserStateEscape;
+        break;
+
+    case CliAnsiParserStateEscape:
+        // <ESC> <ESC> -> <ESC>
+        if(c == CliKeyEsc) PARSER_RESET_AND_RETURN(parser, CliModKeyNo, c);
+
+        // <ESC> <key> -> Alt + <key>
+        if(c != '[') PARSER_RESET_AND_RETURN(parser, CliModKeyAlt, c);
+
+        // <ESC> [ ...
+        parser->state = CliAnsiParserStateEscapeBrace;
+        break;
+
+    case CliAnsiParserStateEscapeBrace:
+        // <ESC> [ <digit> ... -> numeric CSI sequence, e.g. <ESC> [ 3 ~ for
+        // Delete, or <ESC> [ 1 ; <modifiers> <key mnemonic> for a modified
+        // arrow/home/end key. Which of the two it is can only be told apart
+        // once we see what follows the accumulated digits.
+        if(c >= '0' && c <= '9') {
+            parser->number = (uint8_t)(c - '0');
+            parser->state = CliAnsiParserStateEscapeBraceNumber;
+            break;
+        }
+
+        // <ESC> [ <key mnemonic> -> <key>
+        PARSER_RESET_AND_RETURN(parser, CliModKeyNo, cli_ansi_key_from_mnemonic(c));
+
+    case CliAnsiParserStateEscapeBraceNumber:
+        // <ESC> [ <digits> <more digits> -> keep accumulating (e.g. function keys)
+        if(c >= '0' && c <= '9') {
+            parser->number = (uint8_t)(parser->number * 10 + (c - '0'));
+            break;
+        }
+
+        // <ESC> [ <digits> ~ -> special key
+        if(c == '~')
+            PARSER_RESET_AND_RETURN(parser, CliModKeyNo, cli_ansi_key_from_number(parser->number));
+
+        // <ESC> [ 1 ; ... -> arrow/home/end key with modifiers (only "1" supports this form)
+        if(c == ';' && parser->number == 1) {
+            parser->state = CliAnsiParserStateEscapeBraceOneSemicolon;
+            break;
+        }
+
+        // anything else -> malformed/unsupported sequence, discard
+        PARSER_RESET_AND_RETURN(parser, CliModKeyNo, CliKeyUnrecognized);
+
+    case CliAnsiParserStateEscapeBraceOneSemicolon:
+        // <ESC> [ 1 ; <modifiers> ...
+        parser->modifiers = (c - '0');
+        parser->modifiers &= ~1;
+        parser->state = CliAnsiParserStateEscapeBraceOneSemicolonModifiers;
+        break;
+
+    case CliAnsiParserStateEscapeBraceOneSemicolonModifiers:
+        // <ESC> [ 1 ; <modifiers> <key mnemonic> -> <modifiers> + <key>
+        PARSER_RESET_AND_RETURN(parser, parser->modifiers, cli_ansi_key_from_mnemonic(c));
+    }
+
+    return (CliAnsiParserResult){.is_done = false};
+}
+
+CliAnsiParserResult cli_ansi_parser_feed_timeout(CliAnsiParser* parser) {
+    CliAnsiParserResult result = {.is_done = false};
+
+    if(parser->state == CliAnsiParserStateEscape) {
+        result.is_done = true;
+        result.result.key = CliKeyEsc;
+        result.result.modifiers = CliModKeyNo;
+    }
+
+    parser->state = CliAnsiParserStateInitial;
+    return result;
+}
