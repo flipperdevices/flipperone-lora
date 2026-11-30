@@ -197,8 +197,11 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
             };
             let mut state = keyed.borrow_mut();
             if !state.key(key) {
-                let _ = slint::quit_event_loop();
-                return true;
+                // Hand the key back rather than quitting here. `attach!` runs its own
+                // defaults for a key the app did not use, and those are the ones that
+                // match the panel: Escape closes the app, Back sends it to the background
+                // and puts back the screen it was started from.
+                return false;
             }
             apply(&ui, &state);
             true

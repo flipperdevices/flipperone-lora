@@ -58,7 +58,8 @@ cd apps/pttradio && cargo build --release
 
 Two pages, both walked the same way: `Up`/`Down` pick a row, `Left`/`Right` change the one
 picked, `Ok` opens a list on a row that has one and steps forward on a row that has none.
-`Escape` goes up one level and leaves from the top.
+`Back` goes up one level and, from the radio page, puts the app in the background with the
+radio still running; `Escape` closes the app from any level.
 
 | | Radio | Setup |
 |---|---|---|

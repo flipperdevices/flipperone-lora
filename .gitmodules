@@ -13,7 +13,7 @@
 [submodule "flipper_apps/ptt_radio/vendor/flipctl-slint"]
 	path = flipper_apps/ptt_radio/vendor/flipctl-slint
 	url = https://github.com/flipperdevices/flipctl-slint.git
-	branch = nm/portrait_ui
+	branch = dev
 [submodule "flipper_apps/ptt_radio/vendor/codec2"]
 	path = flipper_apps/ptt_radio/vendor/codec2
 	url = https://github.com/drowe67/codec2-dev.git

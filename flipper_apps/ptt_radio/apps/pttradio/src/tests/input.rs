@@ -81,10 +81,10 @@ fn the_picker_walks_and_closes_without_taking_one() {
     assert_eq!(state.picking, Some(1));
     state.key(Key::Up);
     assert_eq!(state.picking, Some(0), "and wraps round the end");
-    state.key(Key::Escape);
+    state.key(Key::Back);
     assert_eq!(
         state.picking, None,
-        "Escape closes the picker without taking one"
+        "Back closes the picker without taking one"
     );
     assert_eq!(state.screen, Screen::Main, "and leaves the page alone");
 }
@@ -184,56 +184,82 @@ fn ok_opens_the_list_on_a_row_that_has_one() {
         "the row's index is not an option index"
     );
     assert!(state.view().picker.is_some(), "and the page draws it");
-    // Escape closes it without changing anything.
-    state.key(Key::Escape);
+    // Back closes it without changing anything.
+    state.key(Key::Back);
     assert_eq!(state.picking, None);
     assert!(state.view().picker.is_none());
 }
 
+/// Escape is the panel's Close key, and it ends the app on every level: over a picker, on
+/// the setup page, on the radio page. The one step back is Back's work.
 #[test]
-fn escape_walks_up_one_level_at_a_time() {
+fn escape_closes_the_app_at_any_level() {
     let mut state = app();
     state.table = table_with(&["Lowest", "Low", "Medium"]);
 
-    // A picker closes first.
+    // Over an open list.
     state.selected = 3; // the preset row
     state.key(Key::Ok);
     assert!(state.picking.is_some(), "a picker is open");
-    assert!(state.key(Key::Escape), "Escape is handled, not passed on");
-    assert_eq!(state.picking, None, "Escape closed the picker");
+    assert!(
+        !state.key(Key::Escape),
+        "Escape over a picker is handed to flipctl, which ends the app"
+    );
+
+    // On the setup page: the app must not step back on its way out.
+    let mut state = app();
+    state.key(Key::Run);
+    assert_eq!(state.screen, Screen::Menu);
+    assert!(
+        !state.key(Key::Escape),
+        "Escape on the setup page is handed to flipctl too"
+    );
+    assert_eq!(
+        state.screen,
+        Screen::Menu,
+        "Escape did not turn into a step back"
+    );
+
+    // On the radio page, the level it used to close from.
+    let mut state = app();
+    assert!(
+        !state.key(Key::Escape),
+        "Escape from the radio page is handed to flipctl"
+    );
+}
+
+/// Back is the one step back: it closes the picker, then leaves the setup page, and from
+/// the radio page it is the framework's key - `false` hands it over, and flipctl puts the
+/// app in the background with the screen it was started from put back.
+#[test]
+fn back_steps_back_then_backgrounds() {
+    let mut state = app();
+    state.table = table_with(&["Lowest", "Low", "Medium"]);
+
+    // A picker closes first: the list is a step too.
+    state.selected = 3; // the preset row
+    state.key(Key::Ok);
+    assert!(state.picking.is_some(), "a picker is open");
+    assert!(state.key(Key::Back), "Back is handled by the app here");
+    assert_eq!(state.picking, None, "Back closed the picker");
     assert_eq!(state.screen, Screen::Main, "and left the page alone");
 
     // Then the setup page.
     state.key(Key::Run);
     assert_eq!(state.screen, Screen::Menu);
-    assert!(
-        state.key(Key::Escape),
-        "Escape is handled on the setup page"
-    );
+    assert!(state.key(Key::Back), "Back is handled on the setup page");
     assert_eq!(
         state.screen,
         Screen::Main,
-        "Escape left the setup page for the radio page"
+        "Back left the setup page for the radio page"
     );
 
-    // From the radio page there is nothing above it but the launcher.
+    // The radio page has nothing above it, so Back goes to flipctl, which sends the app to
+    // the background rather than ending it.
     assert!(
-        !state.key(Key::Escape),
-        "Escape from the radio page leaves the app"
+        !state.key(Key::Back),
+        "Back from the radio page is handed to flipctl"
     );
-}
-
-#[test]
-fn back_is_not_the_apps_key() {
-    let mut state = app();
-    state.key(Key::Run);
-    assert_eq!(state.screen, Screen::Menu);
-
-    // Back changes nothing: flipctl keeps the key, and an app that also acted on it would
-    // move a page behind the user's back while the switch happened.
-    let handled = state.key(Key::Back);
-    assert_eq!(state.screen, Screen::Menu, "Back did not move the page");
-    assert!(handled, "Back is not a way out of the app either");
 }
 
 #[test]
@@ -256,11 +282,10 @@ fn a_dialog_is_dismissed_by_the_next_press_and_only_that() {
         "the press did not also move the row it was dismissed over"
     );
 
-    // Any key dismisses it, not just the two that used to mean something here.
+    // Any other key dismisses it, not just the two that used to mean something here.
     for key in [
         Key::Ok,
         Key::Back,
-        Key::Escape,
         Key::Up,
         Key::Down,
         Key::Run,
@@ -277,6 +302,15 @@ fn a_dialog_is_dismissed_by_the_next_press_and_only_that() {
             "{key:?} did not dismiss the dialog"
         );
     }
+
+    // Escape is the exception: closing the app outranks acknowledging the dialog, so the
+    // key is not consumed and flipctl ends the run.
+    let mut state = app();
+    state.fail("audio: only one device on this host".to_owned());
+    assert!(
+        !state.key(Key::Escape),
+        "Escape over a dialog still closes the app"
+    );
 }
 
 #[test]
@@ -318,9 +352,9 @@ fn the_audio_rows_open_a_list_of_devices() {
         "the list is named after its row"
     );
 
-    // Escape closes it and changes nothing.
+    // Back closes it and changes nothing.
     let before = state.audio_out.clone();
-    state.key(Key::Escape);
+    state.key(Key::Back);
     assert_eq!(state.picking, None);
     assert_eq!(state.audio_out, before, "closing the list picked nothing");
 }

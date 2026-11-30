@@ -261,7 +261,7 @@ fn every_picker_fits_the_page() {
             "{name}: the picker runs to {}, past the page's {W}",
             p.x + p.w
         );
-        state.key(Key::Escape);
+        state.key(Key::Back);
     }
     assert_eq!(checked, 1, "exactly the mode row opens a picker here");
 }
@@ -641,7 +641,7 @@ fn the_menu_arrow_is_drawn_where_there_is_a_menu() {
         !state.view().menu_hint,
         "the setup page has no menu above it"
     );
-    state.key(Key::Escape);
+    state.key(Key::Back);
     assert!(
         state.view().menu_hint,
         "and it comes back with the radio page"

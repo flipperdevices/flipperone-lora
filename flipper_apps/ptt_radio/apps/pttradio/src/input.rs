@@ -1,8 +1,14 @@
 //! The keys, and what each of them does.
 //!
 //! One navigator for both pages: Up and Down pick a row, Left and Right change the one
-//! picked, Ok opens the list on a row that has one. Escape goes up one level, and leaves
-//! from the top: it closes a picker, then the setup page, and from the radio page it leaves.
+//! picked, Ok opens the list on a row that has one.
+//!
+//! Escape closes the app wherever it is - a page, an open picker, a dialog: the press goes
+//! straight back to flipctl, which ends the run.
+//!
+//! Back is the one step back, in the order the pages stack: it closes an open picker, then
+//! the setup page, and from the radio page it is not the app's - the key goes back to
+//! flipctl, which puts the app in the background with the screen it was started from.
 
 use crate::model::{Row, Screen};
 use crate::*;
@@ -29,16 +35,23 @@ impl RadioApp {
         }
     }
 
-    /// One press. `false` asks the event loop to quit.
+    /// One press. `false` hands the key back to flipctl: Escape closes the app, Back puts
+    /// it in the background.
     pub fn key(&mut self, key: Key) -> bool {
         log(&format!(
             "key {key:?} on {:?} row {:?}",
             self.screen,
             self.selected_row()
         ));
-        // A dialog is acknowledged by any press, and that press does nothing else: it is the
-        // only thing on the page that blocks, so the press that dismisses it must not also
-        // move a row underneath.
+        // Escape closes the app on every level: the page, an open picker, a dialog. `false`
+        // hands the key to flipctl, whose default for an unused Escape ends the run.
+        // Going one step back is Back's job, never this key's.
+        if key == Key::Escape {
+            return false;
+        }
+        // A dialog is acknowledged by any other press, and that press does nothing else: it
+        // is the only thing on the page that blocks, so the press that dismisses it must not
+        // also move a row underneath.
         if self.note_failed {
             self.note_failed = false;
             self.note.clear();
@@ -47,7 +60,9 @@ impl RadioApp {
         if let Some(highlighted) = self.picking {
             let total = self.options(self.selected_row()).len();
             match key {
-                Key::Escape => self.picking = None,
+                // Back cancels the list: it is the panel's own step back, and in a list a
+                // step back means "not this one".
+                Key::Back => self.picking = None,
                 Key::Down if total > 0 => self.picking = Some((highlighted + 1) % total),
                 Key::Up if total > 0 => self.picking = Some((highlighted + total - 1) % total),
                 Key::Ok | Key::Run => {
@@ -64,8 +79,12 @@ impl RadioApp {
 
     pub(crate) fn navigate(&mut self, key: Key) -> bool {
         match key {
-            // Escape from the radio page has nothing above it, so it leaves the app.
-            Key::Escape => {
+            // One step back. The radio page has nothing above it, so there the key is not
+            // the app's: `false` returns it to flipctl, whose default sends the app to the
+            // background and puts back the screen it was started from. The app keeps
+            // running there, which is the point of a handheld: the radio stays up while its
+            // settings are looked at. Escape never comes here - it closes the app instead.
+            Key::Back => {
                 return match self.screen {
                     Screen::Main => false,
                     Screen::Menu => {
