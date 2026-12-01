@@ -43,6 +43,8 @@ pub struct DeviceInfo {
     pub max_payload: u32,
     pub capabilities: u32,
     pub uptime_ms: u32,
+    /// Transmit window the board reports, Hz and dBm.
+    pub limits: Limits,
 }
 
 impl DeviceInfo {
@@ -61,6 +63,12 @@ impl DeviceInfo {
 
 impl From<radiomodem::proto::DeviceInfo> for DeviceInfo {
     fn from(info: radiomodem::proto::DeviceInfo) -> Self {
+        let limits = Limits {
+            freq_min_hz: info.freq_min_hz,
+            freq_max_hz: info.freq_max_hz,
+            power_min_dbm: info.power_min_dbm,
+            power_max_dbm: info.power_max_dbm,
+        };
         Self {
             protocol_version: info.protocol_version,
             firmware_version: info.firmware_version,
@@ -70,7 +78,64 @@ impl From<radiomodem::proto::DeviceInfo> for DeviceInfo {
             max_payload: info.max_payload,
             capabilities: info.capabilities,
             uptime_ms: info.uptime,
+            limits: if limits.is_sane() { limits } else { Limits::default() },
         }
+    }
+}
+
+/// The transmit window a board reports: where it may tune to, and how hard it may
+/// transmit.
+///
+/// It comes from the device, not from this crate: the firmware refuses anything
+/// outside it with `STATUS_INVALID_PARAMETER`, so a UI that clamped to a range of
+/// its own would offer values the device then rejects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub freq_min_hz: u32,
+    pub freq_max_hz: u32,
+    pub power_min_dbm: i32,
+    pub power_max_dbm: i32,
+}
+
+impl Default for Limits {
+    /// The SX1262's own window, for a device that did not say (older firmware) or
+    /// answered with zeros. The device's answer replaces it.
+    fn default() -> Self {
+        Self {
+            freq_min_hz: 150_000_000,
+            freq_max_hz: 960_000_000,
+            power_min_dbm: -9,
+            power_max_dbm: 22,
+        }
+    }
+}
+
+impl Limits {
+    /// Whether a report is usable: a range with ends, not an empty or inverted one.
+    fn is_sane(&self) -> bool {
+        self.freq_min_hz > 0
+            && self.freq_min_hz < self.freq_max_hz
+            && self.power_min_dbm <= self.power_max_dbm
+    }
+
+    /// Keep a frequency inside the window.
+    pub fn clamp_frequency(&self, hz: i64) -> u32 {
+        hz.clamp(i64::from(self.freq_min_hz), i64::from(self.freq_max_hz)) as u32
+    }
+
+    /// Keep a power inside the window.
+    pub fn clamp_power(&self, dbm: i32) -> i32 {
+        dbm.clamp(self.power_min_dbm, self.power_max_dbm)
+    }
+
+    /// Walk a value round the window, the way a row that picks one of a set wraps.
+    pub fn wrap_power(&self, dbm: i32, steps: i32) -> i32 {
+        let span = self.power_max_dbm - self.power_min_dbm + 1;
+        if span <= 0 {
+            return self.clamp_power(dbm);
+        }
+        let at = self.clamp_power(dbm) - self.power_min_dbm;
+        self.power_min_dbm + (at + steps).rem_euclid(span)
     }
 }
 
@@ -174,6 +239,11 @@ impl Radio {
 
     pub fn info(&self) -> &DeviceInfo {
         &self.info
+    }
+
+    /// The transmit window the board reported, with the chip's own as a fallback.
+    pub fn limits(&self) -> Limits {
+        self.info.limits
     }
 
     pub fn port(&self) -> &Path {
@@ -426,6 +496,61 @@ mod tests {
     #[test]
     fn an_empty_firmware_string_reads_as_a_question_mark() {
         assert_eq!(DeviceInfo::default().version_string(), "?");
+    }
+
+    /// The board's window arrives in `DeviceInfo`, and a firmware that predates it
+    /// answers zeros - that is not a window of nothing, it is "not reported".
+    #[test]
+    fn a_window_the_device_did_not_report_falls_back_to_the_chip_range() {
+        let silent = DeviceInfo::from(radiomodem::proto::DeviceInfo::default());
+        assert_eq!(silent.limits, Limits::default());
+
+        // An inverted range is no more usable than an empty one.
+        let inverted = radiomodem::proto::DeviceInfo {
+            freq_min_hz: 960_000_000,
+            freq_max_hz: 150_000_000,
+            power_min_dbm: 22,
+            power_max_dbm: -9,
+            ..Default::default()
+        };
+        assert_eq!(DeviceInfo::from(inverted).limits, Limits::default());
+
+        // A reported one is taken as it is.
+        let reported = radiomodem::proto::DeviceInfo {
+            freq_min_hz: 863_000_000,
+            freq_max_hz: 870_000_000,
+            power_min_dbm: 2,
+            power_max_dbm: 14,
+            ..Default::default()
+        };
+        assert_eq!(
+            DeviceInfo::from(reported).limits,
+            Limits {
+                freq_min_hz: 863_000_000,
+                freq_max_hz: 870_000_000,
+                power_min_dbm: 2,
+                power_max_dbm: 14,
+            }
+        );
+    }
+
+    #[test]
+    fn the_window_keeps_values_inside_it() {
+        let limits = Limits {
+            freq_min_hz: 863_000_000,
+            freq_max_hz: 870_000_000,
+            power_min_dbm: 2,
+            power_max_dbm: 14,
+        };
+        assert_eq!(limits.clamp_frequency(862_000_000), 863_000_000);
+        assert_eq!(limits.clamp_frequency(871_000_000), 870_000_000);
+        assert_eq!(limits.clamp_frequency(868_000_000), 868_000_000);
+        assert_eq!(limits.clamp_power(0), 2);
+        assert_eq!(limits.clamp_power(20), 14);
+        // and the wrap the panel's power row uses
+        assert_eq!(limits.wrap_power(14, 1), 2);
+        assert_eq!(limits.wrap_power(2, -1), 14);
+        assert_eq!(limits.wrap_power(7, 1), 8);
     }
 
     /// The queue accounting is the part that silently loses packets when it is

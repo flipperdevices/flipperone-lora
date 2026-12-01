@@ -1,5 +1,7 @@
 //! Pulse/PipeWire discovery and device labels.
 
+use super::tool::tool_present;
+
 /// One sound device as the panel lists it: what to pass to the backend, and what to
 /// show a person.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,11 +86,17 @@ fn session_uid() -> String {
 
 /// The sinks a playback can go to, best first, with `default` always available.
 ///
-/// `pactl` is the only tool on the device that can name them: ALSA has no notion of a
-/// session-wide default, so a Pulse host that answers is the one worth asking.
+/// The names have to be the ones the backend will be handed: Pulse sink names when the
+/// Pulse tools are installed, ALSA device names otherwise. A host with PipeWire but no
+/// `pulseaudio-utils` - which is how the board's image ships - has no `pactl` to ask, and
+/// asking it anyway left the list with nothing but `System default`.
 pub fn sinks() -> Vec<Device> {
     let mut out = vec![Device::new("default", "System default")];
-    out.extend(pactl_devices("sinks"));
+    out.extend(if pulse_backend() {
+        pactl_devices("sinks")
+    } else {
+        alsa_devices("aplay")
+    });
     out
 }
 
@@ -97,12 +105,124 @@ pub fn sources() -> Vec<Device> {
     // A monitor is a loopback of what is being played, never a microphone: offering it
     // as an input would let a person pick their own speaker as a mic and hear silence.
     let mut out = vec![Device::new("default", "System default")];
-    out.extend(
+    let rest = if pulse_backend() {
         pactl_devices("sources")
             .into_iter()
-            .filter(|d| !d.id.ends_with(".monitor")),
-    );
+            .filter(|d| !d.id.ends_with(".monitor"))
+            .collect()
+    } else {
+        alsa_devices("arecord")
+    };
+    out.extend(rest);
     out
+}
+
+/// Whether the backend runs the Pulse tools, which is what decides the kind of name to
+/// list.
+///
+/// It mirrors `create(Auto)`: `pacat` and `parec` present means Pulse, and without them the
+/// backend falls back to `aplay`/`arecord`. Answered once: discovery runs on every render,
+/// and `command -v` is a process.
+fn pulse_backend() -> bool {
+    static PULSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PULSE.get_or_init(|| tool_present("pacat") && tool_present("parec"))
+}
+
+/// The devices `aplay -L` / `arecord -L` name.
+///
+/// Each device is a line of its own and the indented lines under it describe it, the first
+/// of them being the name. `null` is not a device - it discards samples - and `default` is
+/// already the first entry.
+fn alsa_devices(tool: &str) -> Vec<Device> {
+    let Ok(out) = std::process::Command::new(tool).arg("-L").output() else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_alsa_list(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The part of [`alsa_devices`] that reads the listing, so it can be tested without a card.
+///
+/// ALSA names one card several ways - `hw:`, `plughw:`, `sysdefault:`, `dmix:`/`dsnoop:` -
+/// and each of them is the same physical device: listing them all put every card on the
+/// page four times. One entry is kept per card and device, the `plughw` one when there is
+/// one, because it converts rate and channels, which is what the link's fixed 48 kHz mono
+/// asks of cards that would rather do something else.
+fn parse_alsa_list(text: &str) -> Vec<Device> {
+    let mut devices: Vec<Device> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if line.starts_with(|c: char| c.is_whitespace()) {
+            if let Some(last) = devices.last_mut() {
+                if last.name.is_empty() {
+                    last.name = shorten(trimmed);
+                }
+            }
+            continue;
+        }
+        if matches!(trimmed, "null" | "default") {
+            continue;
+        }
+        devices.push(Device::new(trimmed, ""));
+    }
+
+    // Fold the variants of one card into a single entry, keeping the first position and
+    // letting a better variant take the place of a worse one.
+    let mut out: Vec<Device> = Vec::new();
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for device in devices {
+        let Some(key) = alsa_card_key(&device.id) else {
+            out.push(device);
+            continue;
+        };
+        match at.get(&key) {
+            None => {
+                at.insert(key, out.len());
+                out.push(device);
+            }
+            Some(&index) => {
+                if alsa_variant_rank(&device.id) < alsa_variant_rank(&out[index].id) {
+                    out[index] = device;
+                }
+            }
+        }
+    }
+    for device in &mut out {
+        if device.name.is_empty() {
+            device.name = shorten(&device.id);
+        }
+    }
+    out
+}
+
+/// What a name like `plughw:CARD=HDMI,DEV=0` identifies: the card and the device on it.
+///
+/// `sysdefault:CARD=HDMI` names no device, and on these cards it is device 0.
+fn alsa_card_key(id: &str) -> Option<String> {
+    let (_, rest) = id.split_once("CARD=")?;
+    let mut parts = rest.split(',');
+    let card = parts.next().unwrap_or_default();
+    let dev = parts
+        .find_map(|part| part.strip_prefix("DEV="))
+        .unwrap_or("0");
+    Some(format!("{card}/{dev}"))
+}
+
+/// How well a name serves as *the* name of its card: lower is better.
+fn alsa_variant_rank(id: &str) -> u8 {
+    match id.split(':').next().unwrap_or_default() {
+        "plughw" => 0,
+        "hw" => 1,
+        "sysdefault" => 2,
+        "default" => 3,
+        "dmix" | "dsnoop" => 4,
+        _ => 5,
+    }
 }
 
 /// Return the host's human-readable description for a device id.
@@ -258,5 +378,96 @@ mod tests {
         let devices = parse_pactl_json(json);
         assert_eq!(devices.len(), 1);
         assert_eq!(devices[0].name, "some.sink");
+    }
+
+    /// Without the Pulse tools the backend runs `aplay`/`arecord`, so the ids have to be
+    /// the ones those take: the ALSA device names, named by the description under them.
+    ///
+    /// One card arrives under four names - `hw`, `plughw`, `sysdefault`, `dmix`/`dsnoop` -
+    /// and the page must show it once. This is the board's own listing.
+    #[test]
+    fn alsa_devices_are_read_from_the_list_one_entry_per_card() {
+        let text = "\
+null
+    Discard all samples (playback) or generate zero samples (capture)
+pipewire
+    PipeWire Sound Server
+default
+    Default ALSA Output (currently PipeWire Media Server)
+hw:CARD=HDMI,DEV=0
+    RK3576 HDMI, 27d50000.sai-i2s-hifi i2s-hifi-0
+    Direct hardware device without any conversions
+plughw:CARD=HDMI,DEV=0
+    RK3576 HDMI, 27d50000.sai-i2s-hifi i2s-hifi-0
+    Hardware device with all software conversions
+sysdefault:CARD=HDMI
+    RK3576 HDMI, 27d50000.sai-i2s-hifi i2s-hifi-0
+    Default Audio Device
+dmix:CARD=HDMI,DEV=0
+    RK3576 HDMI, 27d50000.sai-i2s-hifi i2s-hifi-0
+    Direct sample mixing device
+hw:CARD=NAU8822,DEV=0
+    On-board Analog NAU8822
+plughw:CARD=NAU8822,DEV=0
+    On-board Analog NAU8822
+sysdefault:CARD=NAU8822
+    On-board Analog NAU8822
+dsnoop:CARD=NAU8822,DEV=0
+    On-board Analog NAU8822
+";
+        let devices = parse_alsa_list(text);
+        let ids: Vec<&str> = devices.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "pipewire",
+                "plughw:CARD=HDMI,DEV=0",
+                "plughw:CARD=NAU8822,DEV=0"
+            ],
+            "one entry per card, the plug variant where there is one: {devices:?}"
+        );
+        assert_eq!(devices[0].name, "PipeWire Sound Server");
+        assert!(
+            devices[1].name.starts_with("RK3576 HDMI"),
+            "the device is named by the line under it, not by the driver: {:?}",
+            devices[1].name
+        );
+        assert_eq!(devices[2].name, "On-board Analog NAU8822");
+    }
+
+    /// A card that names no `plughw` keeps the best name it does offer, and is listed once.
+    #[test]
+    fn a_card_without_a_plug_variant_is_listed_once() {
+        let text = "\
+hw:CARD=X,DEV=0
+    Card X
+sysdefault:CARD=X
+    Card X
+";
+        let devices = parse_alsa_list(text);
+        let ids: Vec<&str> = devices.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, ["hw:CARD=X,DEV=0"], "{devices:?}");
+    }
+
+    /// Two devices on one card are two devices, not one.
+    #[test]
+    fn two_devices_on_one_card_are_both_listed() {
+        let text = "\
+hw:CARD=X,DEV=0
+    Card X, first
+hw:CARD=X,DEV=1
+    Card X, second
+";
+        let devices = parse_alsa_list(text);
+        assert_eq!(devices.len(), 2, "{devices:?}");
+    }
+
+    /// An ALSA device with no description is still listed, under its id.
+    #[test]
+    fn an_alsa_device_without_a_description_is_named_by_its_id() {
+        let devices = parse_alsa_list("plughw:CARD=X\n");
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].id, "plughw:CARD=X");
+        assert_eq!(devices[0].name, "plughw:CARD=X");
     }
 }

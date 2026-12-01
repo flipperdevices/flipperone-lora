@@ -27,6 +27,8 @@
  */
 #include "radio_i.h"
 
+#include <board_config.h>
+
 /** Guard between two packets: the receiver has to be listening again before
  *  the transmitter starts, and a hop costs about a millisecond */
 #define RADIO_FHSS_TURNAROUND_MS (2U)
@@ -291,6 +293,10 @@ Sx1262Status radio_fhss_configure(RadioService* instance, const FhssConfig* conf
     }
 
     if(!fhss_config_validate(&applied)) {
+        return Sx1262StatusInvalidParameter;
+    }
+    /* the chip's range is wider than the board's: hop only where the board may transmit */
+    if(applied.freq_min < BOARD_RADIO_FREQ_MIN_HZ || applied.freq_max > BOARD_RADIO_FREQ_MAX_HZ) {
         return Sx1262StatusInvalidParameter;
     }
 

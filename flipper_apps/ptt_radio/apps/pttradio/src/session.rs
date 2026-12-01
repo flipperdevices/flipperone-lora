@@ -12,7 +12,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use pttradio_core::audio;
 use pttradio_core::{
-    config, CodecSupport, Link, LinkConfig, LinkStats, ModeSpec, ModeTable, Radio,
+    config, CodecSupport, Limits, Link, LinkConfig, LinkStats, ModeSpec, ModeTable, Radio,
 };
 
 use crate::settings::Settings;
@@ -21,6 +21,8 @@ use crate::settings::Settings;
 pub struct Session {
     link: Link,
     table: ModeTable,
+    /// What the board said it may transmit on, read once when the radio opened.
+    limits: Limits,
 }
 
 impl Session {
@@ -81,6 +83,11 @@ impl Session {
             .unwrap_or_default();
         let frequency_hz = saved.frequency_hz.unwrap_or(frequency_hz);
         let power_dbm = saved.power_dbm.unwrap_or(power_dbm);
+        // The board's own window, read at open: a saved or configured value outside it
+        // would be refused by the device, so it is brought inside instead.
+        let limits = radio.limits();
+        let frequency_hz = limits.clamp_frequency(i64::from(frequency_hz));
+        let power_dbm = limits.clamp_power(power_dbm);
         let mode = saved
             .mode_index
             .and_then(|index| table.modes.iter().find(|mode| mode.index == index).cloned())
@@ -140,7 +147,7 @@ impl Session {
             )
         })?;
 
-        Ok(Self { link, table })
+        Ok(Self { link, table, limits })
     }
 
     pub fn stats(&self) -> LinkStats {
@@ -149,6 +156,11 @@ impl Session {
 
     pub fn table(&self) -> &ModeTable {
         &self.table
+    }
+
+    /// The transmit window the board reported at open.
+    pub fn limits(&self) -> Limits {
+        self.limits
     }
 
     /// Switch modes, refusing one whose codec is not installed instead of letting

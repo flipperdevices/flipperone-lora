@@ -41,6 +41,10 @@ static void radio_service_cmd_configure(RadioService* instance, RadioCommand* co
     radio_service_clear_activity(instance);
 
     radio_service_apply_board_config(&command->config);
+    if(!radio_service_config_within_board_limits(&command->config)) {
+        command->status = Sx1262StatusInvalidParameter;
+        return;
+    }
     command->status = sx1262_apply_config(instance->radio, &command->config);
     if(command->status == Sx1262StatusOk) {
         instance->config = command->config;

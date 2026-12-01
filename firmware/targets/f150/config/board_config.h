@@ -43,3 +43,25 @@
 
 /** Mode entered after each Tx/Rx operation, STDBY_RC keeps the TCXO off */
 #define BOARD_SX1262_FALLBACK_MODE (Sx1262FallbackStbRc)
+
+/* ---------------------------------------------------------------- */
+/* Transmit capabilities                                            */
+/* ---------------------------------------------------------------- */
+
+/**
+ * Carrier frequency range the board is built for, in Hz: the antenna, the RF
+ * switch and the matching network, not the chip's own 150..960 MHz.
+ *
+ * The radio service refuses a configuration outside this range, and a host
+ * reads it from DeviceInfo instead of choosing a range of its own.
+ */
+#define BOARD_RADIO_FREQ_MIN_HZ (150000000UL)
+#define BOARD_RADIO_FREQ_MAX_HZ (960000000UL)
+
+/**
+ * Transmit power range in dBm: what the PA of this board is configured for
+ * (BOARD_SX1262_PA_DUTY_CYCLE / HP_MAX above). Same rule as the frequency:
+ * outside it the firmware answers STATUS_INVALID_PARAMETER.
+ */
+#define BOARD_RADIO_POWER_MIN_DBM (-9)
+#define BOARD_RADIO_POWER_MAX_DBM (22)

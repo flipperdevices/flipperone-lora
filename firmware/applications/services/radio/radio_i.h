@@ -147,6 +147,15 @@ void radio_service_clear_activity(RadioService* instance);
  */
 void radio_service_apply_board_config(Sx1262Config* config);
 
+/**
+ * Whether a configuration is inside what the board may transmit on: the
+ * frequency and power ranges from board_config.h.
+ *
+ * The driver validates against the chip's own limits; this is the narrower
+ * board limit, and the radio service refuses anything outside it.
+ */
+bool radio_service_config_within_board_limits(const Sx1262Config* config);
+
 /* --- radio_tx.c ----------------------------------------------------------- */
 
 bool radio_service_tx_queue_push(RadioService* instance, const RadioCommand* command);

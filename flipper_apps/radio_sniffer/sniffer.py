@@ -121,6 +121,29 @@ def main() -> int:
         print(f"device: firmware {info.firmware_version} ({info.git_hash}), uid {info.uid.hex()}")
         print(f"        protocol v{info.protocol_version}, max payload {info.max_payload}")
 
+        # The board's own window, when the firmware reports one. A firmware that
+        # predates it answers zeros, and then nothing is enforced here.
+        if info.freq_max_hz > info.freq_min_hz and info.freq_min_hz > 0:
+            print(
+                f"        range {info.freq_min_hz / 1e6:.3f}..{info.freq_max_hz / 1e6:.3f} MHz, "
+                f"{info.power_min_dbm}..{info.power_max_dbm} dBm"
+            )
+            if not info.freq_min_hz <= args.freq <= info.freq_max_hz:
+                print(
+                    f"error: {args.freq / 1e6:.3f} MHz is outside what the device transmits on "
+                    f"({info.freq_min_hz / 1e6:.3f}..{info.freq_max_hz / 1e6:.3f} MHz)",
+                    file=sys.stderr,
+                )
+                return 1
+        if info.power_max_dbm > info.power_min_dbm:
+            if not info.power_min_dbm <= args.power <= info.power_max_dbm:
+                print(
+                    f"error: {args.power} dBm is outside what the device transmits at "
+                    f"({info.power_min_dbm}..{info.power_max_dbm} dBm)",
+                    file=sys.stderr,
+                )
+                return 1
+
         config = client.set_radio_config(build_config(args))
         print(f"listening on {config.frequency / 1e6:.6f} MHz ({args.modulation}), Ctrl+C to stop")
 

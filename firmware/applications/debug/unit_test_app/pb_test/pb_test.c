@@ -176,11 +176,45 @@ MU_TEST(test_pb_over_framing) {
     ASSERT_EQ_INT(decoded.frame.response.response.send.queue_depth, 3);
 }
 
+MU_TEST(test_device_info_roundtrip) {
+    flipperone_radio_modem_Frame frame = flipperone_radio_modem_Frame_init_default;
+    frame.which_frame = flipperone_radio_modem_Frame_response_tag;
+    frame.frame.response.which_response = flipperone_radio_modem_Response_device_info_tag;
+    flipperone_radio_modem_DeviceInfo* info = &frame.frame.response.response.device_info;
+    info->protocol_version = 2;
+    info->target = 150;
+    info->max_payload = 255;
+    info->freq_min_hz = 150000000UL;
+    info->freq_max_hz = 960000000UL;
+    /* sint32 on purpose: the bottom of the window is negative */
+    info->power_min_dbm = -9;
+    info->power_max_dbm = 22;
+
+    uint8_t buffer[192];
+    pb_ostream_t ostream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+    ASSERT_TRUE(pb_encode(&ostream, flipperone_radio_modem_Frame_fields, &frame));
+
+    flipperone_radio_modem_Frame decoded = flipperone_radio_modem_Frame_init_default;
+    pb_istream_t istream = pb_istream_from_buffer(buffer, ostream.bytes_written);
+    ASSERT_TRUE(pb_decode(&istream, flipperone_radio_modem_Frame_fields, &decoded));
+
+    const flipperone_radio_modem_DeviceInfo* back = &decoded.frame.response.response.device_info;
+    ASSERT_EQ_INT(decoded.frame.response.which_response, flipperone_radio_modem_Response_device_info_tag);
+    ASSERT_EQ_INT(back->protocol_version, 2);
+    ASSERT_EQ_INT(back->target, 150);
+    ASSERT_EQ_INT(back->max_payload, 255);
+    ASSERT_EQ_INT(back->freq_min_hz, 150000000UL);
+    ASSERT_EQ_INT(back->freq_max_hz, 960000000UL);
+    ASSERT_EQ_INT(back->power_min_dbm, -9);
+    ASSERT_EQ_INT(back->power_max_dbm, 22);
+}
+
 MU_TEST_SUITE(pb_suite) {
     MU_RUN_TEST(test_ping_roundtrip);
     MU_RUN_TEST(test_radio_config_roundtrip);
     MU_RUN_TEST(test_rx_packet_event_roundtrip);
     MU_RUN_TEST(test_pb_over_framing);
+    MU_RUN_TEST(test_device_info_roundtrip);
 }
 
 int run_pb_test(void) {

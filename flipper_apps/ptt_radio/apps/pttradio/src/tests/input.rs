@@ -134,9 +134,9 @@ fn a_power_step_is_drawn_before_the_link_confirms_it() {
     let before = state.stats.power_dbm;
     state.key(Key::Right);
     // Power wraps rather than stopping at its ceiling, which is deliberate: a row that
-    // silently refuses at the top reads as dead. So the expectation is the wrapped value.
-    let span = crate::POWER_MAX - crate::POWER_MIN + 1;
-    let want = crate::POWER_MIN + (before + POWER_STEP - crate::POWER_MIN).rem_euclid(span);
+    // silently refuses at the top reads as dead. So the expectation is the wrapped value,
+    // inside the window the device reported.
+    let want = state.limits.wrap_power(before, POWER_STEP);
     assert_eq!(
         state.stats.power_dbm, want,
         "Right steps the power, wrapping at the top"
@@ -146,6 +146,42 @@ fn a_power_step_is_drawn_before_the_link_confirms_it() {
     state.wanted_power = Some(wanted);
     state.tick();
     assert_eq!(state.stats.power_dbm, wanted);
+}
+
+#[test]
+fn the_rows_stay_inside_the_window_the_device_reports() {
+    let mut state = app();
+    state.limits = Limits {
+        freq_min_hz: 863_000_000,
+        freq_max_hz: 870_000_000,
+        power_min_dbm: 2,
+        power_max_dbm: 14,
+    };
+
+    // The frequency row stops at the board's ends rather than at the chip's.
+    state.screen = Screen::Main;
+    state.selected = 0;
+    state.stats.frequency_hz = 869_990_000;
+    state.key(Key::Right);
+    assert_eq!(
+        state.stats.frequency_hz, 870_000_000,
+        "the step stopped at the board's top, not {FREQ_STEP} past it"
+    );
+    state.stats.frequency_hz = 863_010_000;
+    state.key(Key::Left);
+    assert_eq!(
+        state.stats.frequency_hz, 863_000_000,
+        "and at its bottom"
+    );
+
+    // The power row wraps inside it.
+    state.selected = 2;
+    assert_eq!(state.selected_row(), Row::Power);
+    state.stats.power_dbm = 14;
+    state.key(Key::Right);
+    assert_eq!(state.stats.power_dbm, 2, "the top wraps to the bottom");
+    state.key(Key::Left);
+    assert_eq!(state.stats.power_dbm, 14, "and the bottom to the top");
 }
 
 #[test]

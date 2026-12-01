@@ -73,10 +73,17 @@ handheld this page follows, and the mode table holds that pair, so there is no s
 to keep in step. `Power` is a row on the radio page rather than in the menu - it is the
 setting a transmission is actually made with.
 
-`Audio in` and `Audio out` list the host's devices from `pactl`: sinks for playback,
-sources for capture, with monitors filtered out because a monitor is a loopback of what is
-already playing, never a microphone. The link's backend is swappable, so a change costs the
-20 ms block in flight and the radio, the mode and the queue are untouched.
+The frequency and power rows stay inside the window the device reports in `DeviceInfo`
+(`freq_min_hz`..`freq_max_hz`, `power_min_dbm`..`power_max_dbm`): the firmware refuses a
+configuration outside it, so the app neither offers nor sends one. A device that reports
+none - an older firmware - leaves the chip's own range in place.
+
+`Audio in` and `Audio out` list the host's devices: `pactl` sinks and sources when the
+Pulse tools are installed, with monitors filtered out because a monitor is a loopback of
+what is already playing, never a microphone; and `aplay -L` / `arecord -L` when they are
+not, because that is the backend the app falls back to. The link's backend is swappable, so
+a change costs the 20 ms block in flight and the radio, the mode and the queue are
+untouched.
 
 The **PTT key is the panel's own button**, not a soft key: the framework delivers only the
 press, so the key is keyed / not-keyed - press to transmit, press again to stop.
@@ -239,8 +246,9 @@ Both boards report the same VID:PID and the same product string, so `discover_po
 them apart by `ID_PATH` (interface 0 is RPC, interface 2 is CLI) rather than by `ttyACM*`
 enumeration order.
 
-`scripts/check_proto.sh` fails when the crate's copy of the RPC schema drifts from the
-firmware's `protobuf/radio_modem.proto`.
+The `radiomodem` crate compiles the shared `protobuf/radio_modem.proto` in its build
+script, so there is one copy of the schema for the firmware, the Python client and the
+Rust crates.
 
 ## Tests
 

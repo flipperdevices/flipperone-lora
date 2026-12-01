@@ -177,6 +177,10 @@ impl RadioSettings {
     }
 
     /// Everything the driver would refuse, named the way the file spells it.
+    ///
+    /// The chip's own window: a configuration file is checked before any device is
+    /// open, and the narrower board range (`DeviceInfo`) is applied at run time,
+    /// where the values are actually sent.
     pub fn validate(&self, where_: &str) -> Result<(), ConfigError> {
         let bad = |msg: String| Err(ConfigError::Invalid(format!("{where_}: {msg}")));
         if !(150_000_000..=960_000_000).contains(&self.frequency_hz) {

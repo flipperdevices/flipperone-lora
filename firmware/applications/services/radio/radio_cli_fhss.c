@@ -4,6 +4,8 @@
  */
 #include "radio_cli_i.h"
 
+#include <board_config.h>
+
 #include <string.h>
 
 static void radio_cli_fhss_print_config(const FhssConfig* config, const FhssState* state) {
@@ -105,7 +107,9 @@ static void radio_cli_fhss_usage(void) {
     printf("radio fhss on | off\r\n");
     printf("  Enable hopping; it starts on the next rx start or send\r\n");
     printf("radio fhss freq_min|freq_max <hz>\r\n");
-    printf("  Channel grid ends, 150000000..960000000\r\n");
+    printf("  Channel grid ends, %lu..%lu\r\n",
+           (unsigned long)BOARD_RADIO_FREQ_MIN_HZ,
+           (unsigned long)BOARD_RADIO_FREQ_MAX_HZ);
     printf("radio fhss channels <2..64>\r\n");
     printf("  Number of evenly spaced channels, the sequence uses each once per cycle\r\n");
     printf("radio fhss seed <n>\r\n");

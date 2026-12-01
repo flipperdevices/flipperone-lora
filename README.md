@@ -124,6 +124,12 @@ wire framing (see `firmware/lib/framing` and `flipper_apps/common/radiomodem/fra
   it can never stall request handling.
 - `RxStart.timeout` ends reception on expiry (the radio leaves Rx on its
   own), the host has to call `RxStart` again to keep listening.
+- `DeviceInfo` (one `GetDeviceInfo` at connect) carries the board's own transmit
+  window - `freq_min_hz`, `freq_max_hz`, `power_min_dbm`, `power_max_dbm` - taken
+  from `firmware/targets/<target>/config/board_config.h`. The radio service
+  refuses a configuration outside it, so a host tunes and sets power inside these
+  values instead of a range of its own. The firmware version, git hash, chip uid,
+  max payload and capability bits are in the same message.
 
 ## CLI
 

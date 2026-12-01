@@ -4,6 +4,7 @@
  */
 #include "rpc_i.h"
 
+#include <board_config.h>
 #include <version/version.h>
 
 #include <pb_decode.h>
@@ -82,6 +83,12 @@ static void rpc_handle_device_info(flipperone_radio_modem_Response* response) {
     info->capabilities = RPC_CAPABILITY_LORA | RPC_CAPABILITY_FSK | RPC_CAPABILITY_TCXO |
                          RPC_CAPABILITY_RAW_REGISTER | RPC_CAPABILITY_STATS;
     info->uptime = furi_get_tick();
+
+    /* what this board may transmit on; the radio service refuses anything else */
+    info->freq_min_hz = BOARD_RADIO_FREQ_MIN_HZ;
+    info->freq_max_hz = BOARD_RADIO_FREQ_MAX_HZ;
+    info->power_min_dbm = BOARD_RADIO_POWER_MIN_DBM;
+    info->power_max_dbm = BOARD_RADIO_POWER_MAX_DBM;
 }
 
 static void rpc_handle_get_config(RpcService* instance, flipperone_radio_modem_Response* response) {

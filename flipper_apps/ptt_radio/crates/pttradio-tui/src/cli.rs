@@ -52,11 +52,11 @@ pub struct Args {
     #[arg(long, value_name = "MODE")]
     pub mode: Option<String>,
 
-    /// Frequency in MHz
+    /// Frequency in MHz; clamped to the range the device reports
     #[arg(long, value_name = "MHZ")]
     pub freq: Option<f64>,
 
-    /// TX power, -9..22 dBm
+    /// TX power in dBm; clamped to the range the device reports
     #[arg(long, value_name = "DBM")]
     pub power: Option<i32>,
 

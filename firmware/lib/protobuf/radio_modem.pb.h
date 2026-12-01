@@ -221,6 +221,13 @@ typedef struct _flipperone_radio_modem_DeviceInfo {
     uint32_t max_payload;
     uint32_t capabilities;
     uint32_t uptime; /* ms since boot */
+    /* What this board may transmit on: the firmware refuses a configuration
+ outside these ranges, so a host tunes and sets power inside them rather
+ than by a range of its own. */
+    uint32_t freq_min_hz;
+    uint32_t freq_max_hz;
+    int32_t power_min_dbm;
+    int32_t power_max_dbm;
 } flipperone_radio_modem_DeviceInfo;
 
 typedef struct _flipperone_radio_modem_GetRadioConfigRequest {
@@ -454,7 +461,7 @@ extern "C" {
 #define flipperone_radio_modem_PingRequest_init_default {{0, {0}}}
 #define flipperone_radio_modem_PingResponse_init_default {{0, {0}}}
 #define flipperone_radio_modem_GetDeviceInfoRequest_init_default {0}
-#define flipperone_radio_modem_DeviceInfo_init_default {0, "", "", 0, {0, {0}}, 0, 0, 0}
+#define flipperone_radio_modem_DeviceInfo_init_default {0, "", "", 0, {0, {0}}, 0, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_GetRadioConfigRequest_init_default {0}
 #define flipperone_radio_modem_SetRadioConfigRequest_init_default {false, flipperone_radio_modem_RadioConfig_init_default}
 #define flipperone_radio_modem_RadioConfigResponse_init_default {false, flipperone_radio_modem_RadioConfig_init_default}
@@ -486,7 +493,7 @@ extern "C" {
 #define flipperone_radio_modem_PingRequest_init_zero {{0, {0}}}
 #define flipperone_radio_modem_PingResponse_init_zero {{0, {0}}}
 #define flipperone_radio_modem_GetDeviceInfoRequest_init_zero {0}
-#define flipperone_radio_modem_DeviceInfo_init_zero {0, "", "", 0, {0, {0}}, 0, 0, 0}
+#define flipperone_radio_modem_DeviceInfo_init_zero {0, "", "", 0, {0, {0}}, 0, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_GetRadioConfigRequest_init_zero {0}
 #define flipperone_radio_modem_SetRadioConfigRequest_init_zero {false, flipperone_radio_modem_RadioConfig_init_zero}
 #define flipperone_radio_modem_RadioConfigResponse_init_zero {false, flipperone_radio_modem_RadioConfig_init_zero}
@@ -593,6 +600,10 @@ extern "C" {
 #define flipperone_radio_modem_DeviceInfo_max_payload_tag 6
 #define flipperone_radio_modem_DeviceInfo_capabilities_tag 7
 #define flipperone_radio_modem_DeviceInfo_uptime_tag 8
+#define flipperone_radio_modem_DeviceInfo_freq_min_hz_tag 9
+#define flipperone_radio_modem_DeviceInfo_freq_max_hz_tag 10
+#define flipperone_radio_modem_DeviceInfo_power_min_dbm_tag 11
+#define flipperone_radio_modem_DeviceInfo_power_max_dbm_tag 12
 #define flipperone_radio_modem_SetRadioConfigRequest_config_tag 1
 #define flipperone_radio_modem_RadioConfigResponse_config_tag 1
 #define flipperone_radio_modem_SendRequest_data_tag 1
@@ -769,7 +780,11 @@ X(a, STATIC,   SINGULAR, UINT32,   target,            4) \
 X(a, STATIC,   SINGULAR, BYTES,    uid,               5) \
 X(a, STATIC,   SINGULAR, UINT32,   max_payload,       6) \
 X(a, STATIC,   SINGULAR, UINT32,   capabilities,      7) \
-X(a, STATIC,   SINGULAR, UINT32,   uptime,            8)
+X(a, STATIC,   SINGULAR, UINT32,   uptime,            8) \
+X(a, STATIC,   SINGULAR, UINT32,   freq_min_hz,       9) \
+X(a, STATIC,   SINGULAR, UINT32,   freq_max_hz,      10) \
+X(a, STATIC,   SINGULAR, SINT32,   power_min_dbm,    11) \
+X(a, STATIC,   SINGULAR, SINT32,   power_max_dbm,    12)
 #define flipperone_radio_modem_DeviceInfo_CALLBACK NULL
 #define flipperone_radio_modem_DeviceInfo_DEFAULT NULL
 
@@ -1011,7 +1026,7 @@ extern const pb_msgdesc_t flipperone_radio_modem_Frame_msg;
 /* Maximum encoded size of messages (where known) */
 #define FLIPPERONE_RADIO_MODEM_RADIO_MODEM_PB_H_MAX_SIZE flipperone_radio_modem_Frame_size
 #define flipperone_radio_modem_BootloaderRequest_size 0
-#define flipperone_radio_modem_DeviceInfo_size   92
+#define flipperone_radio_modem_DeviceInfo_size   116
 #define flipperone_radio_modem_Event_size        303
 #define flipperone_radio_modem_FhssConfig_size   32
 #define flipperone_radio_modem_Frame_size        404

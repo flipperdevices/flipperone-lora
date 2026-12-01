@@ -216,6 +216,14 @@ message DeviceInfo {
     uint32 max_payload = 6;
     uint32 capabilities = 7;
     uint32 uptime = 8; // ms since boot
+
+    // What this board may transmit on: the firmware refuses a configuration
+    // outside these ranges, so a host tunes and sets power inside them rather
+    // than by a range of its own.
+    uint32 freq_min_hz = 9;
+    uint32 freq_max_hz = 10;
+    sint32 power_min_dbm = 11;
+    sint32 power_max_dbm = 12;
 }
 
 // DeviceInfo capability bits

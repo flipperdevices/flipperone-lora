@@ -4,13 +4,18 @@
  */
 #include "radio_cli_i.h"
 
+#include <board_config.h>
 #include <string.h>
 
 void radio_cli_print_set_usage(void) {
     printf("Settable parameters:\r\n");
     printf("  modem <lora|fsk>     - modulation, resets that modem's parameters and keeps the frequency\r\n");
-    printf("  freq <hz>            - carrier frequency, 150000000..960000000\r\n");
-    printf("  power <dbm>          - Tx power -9..22 dBm; the PA configuration is fixed by the board\r\n");
+    printf("  freq <hz>            - carrier frequency, %lu..%lu\r\n",
+           (unsigned long)BOARD_RADIO_FREQ_MIN_HZ,
+           (unsigned long)BOARD_RADIO_FREQ_MAX_HZ);
+    printf("  power <dbm>          - Tx power %d..%d dBm; the PA configuration is fixed by the board\r\n",
+           (int)BOARD_RADIO_POWER_MIN_DBM,
+           (int)BOARD_RADIO_POWER_MAX_DBM);
     printf("  preamble <n>         - preamble length, symbols for lora, bits for fsk\r\n");
     printf("  fixed <0|1>          - fixed packet length instead of explicit header\r\n");
     printf("  payload_len <n>      - packet length used when fixed <1>, 1..255\r\n");
@@ -298,6 +303,14 @@ void radio_cli_command_set(PipeSide* pipe, RadioService* radio, FuriString* args
     Sx1262Status status = radio_service_configure(radio, &config);
     if(status == Sx1262StatusOk) {
         printf("OK\r\n");
+    } else if(status == Sx1262StatusInvalidParameter) {
+        /* the service checks the board's window before the chip sees anything */
+        printf("Failed to apply settings: a value is outside the board's range "
+               "(freq %lu..%lu Hz, power %d..%d dBm)\r\n",
+               (unsigned long)BOARD_RADIO_FREQ_MIN_HZ,
+               (unsigned long)BOARD_RADIO_FREQ_MAX_HZ,
+               (int)BOARD_RADIO_POWER_MIN_DBM,
+               (int)BOARD_RADIO_POWER_MAX_DBM);
     } else {
         printf("Failed to apply settings: %d\r\n", status);
     }

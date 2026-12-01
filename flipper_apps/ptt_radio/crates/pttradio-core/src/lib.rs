@@ -21,4 +21,4 @@ pub use codec::{CodecSupport, CODEC2_MODE_450};
 pub use config::ConfigError;
 pub use link::{Link, LinkConfig, LinkError, LinkStats};
 pub use modes::{table_text, Codec, ModeSpec, ModeTable};
-pub use radio::{DeviceInfo, Radio, RadioError};
+pub use radio::{DeviceInfo, Limits, Radio, RadioError};

@@ -45,8 +45,8 @@ use session::Session;
 slint::include_modules!();
 pub(crate) use logging::log;
 pub use model::{
-    row_name, PttState, Row, Screen, FREQ_MAX, FREQ_MIN, FREQ_STEP, HISTORY, MAIN_ROWS, POWER_MAX,
-    POWER_MIN, POWER_STEP, RX_HOLD, SETTINGS, TICK, VOLUME_STEP,
+    row_name, Limits, PttState, Row, Screen, FREQ_STEP, HISTORY, MAIN_ROWS, POWER_STEP, RX_HOLD,
+    SETTINGS, TICK, VOLUME_STEP,
 };
 
 pub struct RadioApp {
@@ -57,6 +57,9 @@ pub struct RadioApp {
     table: ModeTable,
     /// Why there is no session, empty when there is one.
     failure: String,
+    /// The transmit window the device reported: the frequency row clamps to it and the
+    /// power row wraps inside it. The chip's own range when there is no device.
+    pub limits: Limits,
     pub screen: Screen,
     /// The last snapshot: drawing reads it and never blocks on the link.
     pub stats: LinkStats,

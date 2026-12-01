@@ -13,9 +13,10 @@ pub const TICK: Duration = Duration::from_millis(100);
 /// than the link does would outlive the audio it is drawing.
 pub const RX_HOLD: Duration = pttradio_core::link::RX_SILENCE_RESET;
 
-/// Where the tuning starts and stops, in Hz.
-pub const FREQ_MIN: i64 = 137_000_000;
-pub const FREQ_MAX: i64 = 1_020_000_000;
+/// Where the tuning starts and stops when the device has not said: the transmitter's
+/// own window. A live device reports its board's range in `DeviceInfo` and `Limits`
+/// carries that instead - see [`crate::limits`].
+pub use pttradio_core::Limits;
 
 /// What Left and Right step the frequency by.
 pub const FREQ_STEP: i64 = 25_000;
@@ -24,10 +25,8 @@ pub const FREQ_STEP: i64 = 25_000;
 /// width in pixels and its depth in time.
 pub const HISTORY: usize = 56;
 
-/// How far the power moves per step, and its ends in dBm.
+/// How far the power moves per step, in dBm. The ends come from [`Limits`].
 pub const POWER_STEP: i32 = 1;
-pub const POWER_MIN: i32 = -9;
-pub const POWER_MAX: i32 = 22;
 
 /// How far the volume moves per press: the prototype's own fives.
 pub const VOLUME_STEP: i32 = 5;

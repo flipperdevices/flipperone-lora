@@ -140,6 +140,18 @@ class RadioModemClient:
         response = self._simple("get_device_info", timeout)
         return response.device_info
 
+    def limits(self, timeout: float = 2.0) -> tuple[int, int, int, int]:
+        """The transmit window the device reports.
+
+        A tuple of ``(freq_min_hz, freq_max_hz, power_min_dbm, power_max_dbm)``.
+        The firmware refuses a configuration outside it, so a host tunes and sets
+        power inside these rather than by a range of its own. A device whose
+        firmware predates the report answers zeros; callers treat that as "no
+        window" and fall back to what they used before.
+        """
+        info = self.get_device_info(timeout)
+        return (info.freq_min_hz, info.freq_max_hz, info.power_min_dbm, info.power_max_dbm)
+
     def get_radio_config(self, timeout: float = 2.0) -> pb.RadioConfig:
         response = self._simple("get_radio_config", timeout)
         return response.radio_config.config

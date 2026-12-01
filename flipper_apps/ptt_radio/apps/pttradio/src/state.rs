@@ -85,10 +85,13 @@ impl RadioApp {
             .as_ref()
             .map(|session| session.table().clone())
             .unwrap_or_else(load_table);
+        // The device's own transmit window; the chip's when nothing answered.
+        let limits = session.as_ref().map(Session::limits).unwrap_or_default();
         Self {
             session,
             table,
             failure,
+            limits,
             screen: Screen::Main,
             stats,
             note: String::new(),

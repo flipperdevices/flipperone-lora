@@ -22,6 +22,7 @@ extern "C" {
 #include "fhss_test/fhss_test.h"
 #include "sx1262_test/sx1262_test.h"
 #include "pb_test/pb_test.h"
+#include "radio_limits_test/radio_limits_test.h"
 #undef TEST_FUNCTION_DECLS
 
 typedef int (*TestCallback)(void);
@@ -34,6 +35,7 @@ static TestCallback unit_test_callbacks[] = {
 #include "fhss_test/fhss_test.h"
 #include "sx1262_test/sx1262_test.h"
 #include "pb_test/pb_test.h"
+#include "radio_limits_test/radio_limits_test.h"
 #undef TEST_FUNCTION_REFS
 };
 

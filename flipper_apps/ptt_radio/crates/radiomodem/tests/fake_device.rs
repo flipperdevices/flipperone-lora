@@ -130,6 +130,10 @@ impl FakeDevice {
                                 max_payload: 255,
                                 capabilities: 0x1f,
                                 uptime: 1234,
+                                freq_min_hz: 150_000_000,
+                                freq_max_hz: 960_000_000,
+                                power_min_dbm: -9,
+                                power_max_dbm: 22,
                             }));
                         }
                         Some(proto::request::Request::GetRadioConfig(_)) => {

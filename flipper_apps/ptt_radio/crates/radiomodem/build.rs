@@ -1,14 +1,25 @@
 //! Generated protobuf types for the radio modem RPC.
 //!
-//! `proto/radio_modem.proto` is a copy of `protobuf/radio_modem.proto`: a crate
-//! cannot reach outside its own directory in a published or vendored build, and
-//! the copy is what `tests/` compares against the original.
-//! `scripts/check_proto.sh` reports when the two drift.
+//! The schema is the shared `protobuf/radio_modem.proto` at the repository root:
+//! one copy for the firmware, the host library and this crate, so the two cannot
+//! drift. The trade-off is that the crate reads a file outside its own directory,
+//! which is fine while it is part of this repository and not published on its own.
+
+use std::path::PathBuf;
 
 fn main() {
-    println!("cargo:rerun-if-changed=proto/radio_modem.proto");
-    let mut config = prost_build::Config::new();
-    config
-        .compile_protos(&["proto/radio_modem.proto"], &["proto"])
+    let crate_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    // radiomodem -> crates -> ptt_radio -> flipper_apps -> repository root
+    let root = crate_dir
+        .ancestors()
+        .nth(4)
+        .expect("the crate sits four levels below the repository root")
+        .to_path_buf();
+    let schema_dir = root.join("protobuf");
+    let schema = schema_dir.join("radio_modem.proto");
+
+    println!("cargo:rerun-if-changed={}", schema.display());
+    prost_build::Config::new()
+        .compile_protos(&[schema], &[schema_dir])
         .expect("compile radio_modem.proto");
 }

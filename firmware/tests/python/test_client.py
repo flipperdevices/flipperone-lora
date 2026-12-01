@@ -70,6 +70,10 @@ class FakeDevice:
             info.max_payload = 255
             info.capabilities = 0x1F
             info.uptime = 12345
+            info.freq_min_hz = 150_000_000
+            info.freq_max_hz = 960_000_000
+            info.power_min_dbm = -9
+            info.power_max_dbm = 22
         elif which == "get_radio_config":
             response.response.radio_config.config.CopyFrom(self.config or pb.RadioConfig())
         elif which == "set_radio_config":
@@ -164,6 +168,11 @@ def test_device_info(device_link):
     assert info.firmware_version == "1.0.0"
     assert info.max_payload == 255
     assert len(info.uid) == 8
+
+
+def test_device_reports_its_transmit_window(device_link):
+    _, client = device_link
+    assert client.limits() == (150_000_000, 960_000_000, -9, 22)
 
 
 def test_radio_config_roundtrip(device_link):

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use pttradio_core::audio::{self, AudioBackend};
-use pttradio_core::{Link, LinkConfig, LinkStats, ModeSpec, ModeTable, Radio};
+use pttradio_core::{Limits, Link, LinkConfig, LinkStats, ModeSpec, ModeTable, Radio};
 
 use crate::cli::Args;
 
@@ -22,6 +22,8 @@ pub struct Session {
     firmware: String,
     frequency_hz: AtomicU32,
     power_dbm: AtomicU32,
+    /// The transmit window the board reported at open, Hz and dBm.
+    limits: Limits,
 }
 
 impl Session {
@@ -65,6 +67,11 @@ impl Session {
             })
             .unwrap_or(root.radio_defaults.tx_power_dbm);
 
+        // The board's own window, not the chip's: what is outside it would be refused.
+        let limits = radio.limits();
+        let frequency_hz = limits.clamp_frequency(i64::from(frequency_hz));
+        let power_dbm = limits.clamp_power(power_dbm);
+
         let audio_backend = build_audio(args);
         let link = Link::new(
             Arc::clone(&radio),
@@ -88,6 +95,7 @@ impl Session {
             firmware,
             frequency_hz: AtomicU32::new(frequency_hz),
             power_dbm: AtomicU32::new(power_dbm.max(0) as u32),
+            limits,
         })
     }
 
@@ -151,8 +159,9 @@ impl Session {
     /// Step the frequency by `steps` of 25 kHz, returning the note for the footer.
     pub fn frequency_step(&self, steps: i32) -> String {
         let current = self.frequency_hz.load(Ordering::SeqCst);
-        let next = (i64::from(current) + i64::from(steps) * 25_000)
-            .clamp(137_000_000, 1_020_000_000) as u32;
+        let next = self
+            .limits
+            .clamp_frequency(i64::from(current) + i64::from(steps) * 25_000);
         match self.link.set_frequency(next) {
             Ok(()) => {
                 self.frequency_hz.store(next, Ordering::SeqCst);
@@ -162,10 +171,10 @@ impl Session {
         }
     }
 
-    /// Step the TX power by 1 dBm within the chip's range.
+    /// Step the TX power by 1 dBm inside the window the board reported.
     pub fn power_step(&self, steps: i32) -> String {
         let current = self.power_dbm.load(Ordering::SeqCst) as i32;
-        let next = (current + steps).clamp(-9, 22);
+        let next = self.limits.clamp_power(current + steps);
         match self.link.set_power(next) {
             Ok(()) => {
                 self.power_dbm.store(next.max(0) as u32, Ordering::SeqCst);

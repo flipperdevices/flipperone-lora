@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::model::{FREQ_MAX, FREQ_MIN, FREQ_STEP, POWER_MAX, POWER_MIN, VOLUME_STEP};
+use crate::model::{FREQ_STEP, VOLUME_STEP};
 use crate::*;
 
 impl RadioApp {
@@ -100,8 +100,9 @@ impl RadioApp {
     /// from a snapshot. So the value is applied to the page and only then pushed, and a
     /// radio that will not take it says why.
     pub(crate) fn step_frequency(&mut self, steps: i32) {
-        let next = (i64::from(self.stats.frequency_hz) + i64::from(steps) * FREQ_STEP)
-            .clamp(FREQ_MIN, FREQ_MAX) as u32;
+        let next = self
+            .limits
+            .clamp_frequency(i64::from(self.stats.frequency_hz) + i64::from(steps) * FREQ_STEP);
         self.stats.frequency_hz = next;
         self.wanted_frequency = Some(next);
         if let Some(session) = &self.session {
@@ -117,12 +118,11 @@ impl RadioApp {
     ///
     /// Power wraps rather than stopping at its ends. Every other row that picks one of a set
     /// of values - the mode, the audio devices - wraps the same way, and a row that silently
-    /// stops at its ceiling reads as dead: pressing Right at 22 dBm does nothing at all and
-    /// the page gives no sign why.
+    /// stops at its ceiling reads as dead: pressing Right at the top of the window does
+    /// nothing at all and the page gives no sign why. The ends are the board's, from
+    /// `DeviceInfo`.
     pub(crate) fn step_power(&mut self, steps: i32) {
-        let span = POWER_MAX - POWER_MIN + 1;
-        let at = self.stats.power_dbm - POWER_MIN;
-        let next = POWER_MIN + (at + steps).rem_euclid(span);
+        let next = self.limits.wrap_power(self.stats.power_dbm, steps);
         self.stats.power_dbm = next;
         self.wanted_power = Some(next);
         if let Some(session) = &self.session {

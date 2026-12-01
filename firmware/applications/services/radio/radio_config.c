@@ -16,6 +16,20 @@ void radio_service_apply_board_config(Sx1262Config* config) {
     config->fallback_mode = BOARD_SX1262_FALLBACK_MODE;
 }
 
+bool radio_service_config_within_board_limits(const Sx1262Config* config) {
+    furi_check(config);
+
+    if(config->frequency < BOARD_RADIO_FREQ_MIN_HZ ||
+       config->frequency > BOARD_RADIO_FREQ_MAX_HZ) {
+        return false;
+    }
+    if(config->tx_power < BOARD_RADIO_POWER_MIN_DBM ||
+       config->tx_power > BOARD_RADIO_POWER_MAX_DBM) {
+        return false;
+    }
+    return true;
+}
+
 void radio_service_get_default_config(Sx1262Config* config, Sx1262Modulation modulation) {
     furi_check(config);
 

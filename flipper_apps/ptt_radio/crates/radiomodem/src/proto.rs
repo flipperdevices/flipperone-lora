@@ -1,6 +1,7 @@
 //! Protobuf messages of the radio modem RPC.
 //!
-//! Included from `build.rs`, which compiles `proto/radio_modem.proto` with prost.
+//! Included from `build.rs`, which compiles the shared
+//! `protobuf/radio_modem.proto` with prost.
 //! The module path carries the proto package (`flipperone.radio_modem`), so the
 //! types are reachable as [`pb::flipperone::radio_modem`].
 
