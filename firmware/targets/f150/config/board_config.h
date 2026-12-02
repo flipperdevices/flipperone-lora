@@ -65,3 +65,20 @@
  */
 #define BOARD_RADIO_POWER_MIN_DBM (-9)
 #define BOARD_RADIO_POWER_MAX_DBM (22)
+
+/* ---------------------------------------------------------------- */
+/* Receive front-end                                                */
+/* ---------------------------------------------------------------- */
+
+/**
+ * The two band filters the board carries, in Hz.
+ *
+ * Each covers 25 MHz for now, centred on its band; a frequency outside both
+ * goes to the bypass. The select lines take the filter code as two bits
+ * (BOARD_RADIO_FILTER_* below): 00 isolate, 01 915 MHz, 10 868 MHz, 11 bypass.
+ * Replace the edges with the measured passbands when they are known.
+ */
+#define BOARD_RADIO_FILTER_868_MIN_HZ (855500000UL)
+#define BOARD_RADIO_FILTER_868_MAX_HZ (880500000UL)
+#define BOARD_RADIO_FILTER_915_MIN_HZ (902500000UL)
+#define BOARD_RADIO_FILTER_915_MAX_HZ (927500000UL)

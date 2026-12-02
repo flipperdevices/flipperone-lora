@@ -42,19 +42,28 @@ in `lib/drivers`.
 
 ## Hardware
 
-RP2350 (RP2354 module) + SX1262, 1.8 V TCXO powered from DIO3, DIO2
-drives the TX enable of the RF switch (RX enable is an MCU GPIO).
+RP2350 (RP2354 module) + SX1262, 1.8 V TCXO powered from DIO3. The chip drives
+the TX enable itself over DIO2; the receive path belongs to the board: a power
+line for the front-end, an LNA, and two band filters behind two select lines.
 
 | Signal | GPIO |
 | --- | --- |
 | Debug UART TX/RX (UART0) | 0 / 1 |
 | SX1262 NRST | 2 |
-| SX1262 RXEN (RF switch) | 3 |
 | SX1262 BUSY | 4 |
 | SX1262 DIO1 | 5 |
+| RX front-end enable (active high) | 6 |
+| LNA enable (active high) | 7 |
+| RX filter select A / B | 8 / 9 |
 | SX1262 SCK / MOSI / MISO (SPI1) | 10 / 11 / 12 |
 | SX1262 NSS | 13 |
-| TX LED (active high) | 20 |
+| TX LED (active high) | 15 |
+
+The filter select lines carry a two-bit code: `00` isolate, `01` 915 MHz,
+`10` 868 MHz, `11` bypass. The code follows the carrier frequency - each filter
+covers a band from `board_config.h` (25 MHz wide for now) and anything outside
+both bands takes the bypass - and the front-end and LNA are on while the chip
+receives, off while it transmits.
 
 ## Architecture
 
@@ -146,6 +155,8 @@ radio rx [start [ms] [single]|stop] - receive and print packets
 radio test <cw|preamble|stop>        - unmodulated carrier / infinite preamble
 radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]
                                     - frequency hopping schedule and engine state
+radio frontend [on|off|lna <on|off>|filter <auto|isolate|915|868|bypass>]
+                                    - receive front-end, LNA and band filters
 radio regs read <addr> [len]        - read radio registers
 radio regs write <addr> <hex>       - write radio registers
 radio reset | radio sleep

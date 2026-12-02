@@ -48,6 +48,8 @@ static void radio_service_cmd_configure(RadioService* instance, RadioCommand* co
     command->status = sx1262_apply_config(instance->radio, &command->config);
     if(command->status == Sx1262StatusOk) {
         instance->config = command->config;
+        /* the board filters follow the carrier */
+        radio_frontend_set_frequency(command->config.frequency);
     }
 }
 
@@ -112,6 +114,9 @@ static void radio_service_cmd_reset(RadioService* instance, RadioCommand* comman
     command->status = sx1262_init(instance->radio);
     if(command->status == Sx1262StatusOk) {
         command->status = sx1262_apply_config(instance->radio, &instance->config);
+        if(command->status == Sx1262StatusOk) {
+            radio_frontend_set_frequency(instance->config.frequency);
+        }
     }
     radio_service_clear_activity(instance);
 }
@@ -386,6 +391,7 @@ static void radio_service_bringup(RadioService* instance) {
 
     if(sx1262_apply_config(instance->radio, &instance->config) == Sx1262StatusOk) {
         FURI_LOG_I(RADIO_TAG, "SX1262 initialized");
+        radio_frontend_set_frequency(instance->config.frequency);
     } else {
         FURI_LOG_E(RADIO_TAG, "Default configuration failed");
         radio_bus_diag();
@@ -397,6 +403,7 @@ int32_t radio_srv(void* context) {
 
     RadioService* instance = radio_service_alloc();
 
+    radio_frontend_init();
     radio_service_bringup(instance);
 
     furi_hal_gpio_add_int_callback(&gpio_sx1262_dio1, GpioConditionRise, radio_service_irq_callback, instance);

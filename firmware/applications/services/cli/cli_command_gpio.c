@@ -28,8 +28,23 @@ static const CliGpioPinNamePair gpios[] = {
         .mode = GpioModeOutputPushPull,
     },
     {
-        .name = "sx_rxen",
-        .pin = &gpio_sx1262_rxen,
+        .name = "fe",
+        .pin = &gpio_radio_fe,
+        .mode = GpioModeOutputPushPull,
+    },
+    {
+        .name = "lna",
+        .pin = &gpio_radio_lna,
+        .mode = GpioModeOutputPushPull,
+    },
+    {
+        .name = "filter_a",
+        .pin = &gpio_radio_filter_a,
+        .mode = GpioModeOutputPushPull,
+    },
+    {
+        .name = "filter_b",
+        .pin = &gpio_radio_filter_b,
         .mode = GpioModeOutputPushPull,
     },
     {

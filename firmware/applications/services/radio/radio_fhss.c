@@ -122,6 +122,8 @@ static bool radio_fhss_tune(RadioService* instance, uint8_t channel) {
             return false;
         }
         instance->fhss_frequency = frequency;
+        /* a hop can cross a band: the receive filters follow it */
+        radio_frontend_set_frequency(frequency);
     }
 
     instance->fhss_channel = channel;

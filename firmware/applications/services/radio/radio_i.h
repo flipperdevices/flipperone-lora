@@ -6,6 +6,7 @@
 
 #include "radio.h"
 #include "radio_bus.h"
+#include "radio_frontend.h"
 
 #include <furi.h>
 #include <api_lock.h>

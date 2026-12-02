@@ -56,6 +56,11 @@ void radio_cli_command_set(PipeSide* pipe, RadioService* radio, FuriString* args
 /** Apply the `radio fhss` command */
 void radio_cli_command_fhss(PipeSide* pipe, RadioService* radio, FuriString* args);
 
+/* --- radio_cli_frontend.c ------------------------------------------------- */
+
+/** Apply the `radio frontend` command: receive front-end, LNA and filters */
+void radio_cli_command_frontend(PipeSide* pipe, RadioService* radio, FuriString* args);
+
 /* --- radio_cli.c ---------------------------------------------------------- */
 
 void radio_cli_print_usage(void);

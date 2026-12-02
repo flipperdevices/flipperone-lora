@@ -5,8 +5,15 @@ void furi_hal_resources_init(void) {
     furi_hal_gpio_init_simple(&gpio_sx1262_nrst, GpioModeOutputPushPull);
     furi_hal_gpio_write(&gpio_sx1262_nrst, true);
 
-    furi_hal_gpio_init_simple(&gpio_sx1262_rxen, GpioModeOutputPushPull);
-    furi_hal_gpio_write(&gpio_sx1262_rxen, false);
+    /* receive front-end off and its filters isolated (00) until a frequency is set */
+    furi_hal_gpio_init_simple(&gpio_radio_fe, GpioModeOutputPushPull);
+    furi_hal_gpio_write(&gpio_radio_fe, false);
+    furi_hal_gpio_init_simple(&gpio_radio_lna, GpioModeOutputPushPull);
+    furi_hal_gpio_write(&gpio_radio_lna, false);
+    furi_hal_gpio_init_simple(&gpio_radio_filter_a, GpioModeOutputPushPull);
+    furi_hal_gpio_write(&gpio_radio_filter_a, false);
+    furi_hal_gpio_init_simple(&gpio_radio_filter_b, GpioModeOutputPushPull);
+    furi_hal_gpio_write(&gpio_radio_filter_b, false);
 
     furi_hal_gpio_init_simple(&gpio_sx1262_busy, GpioModeInput);
 

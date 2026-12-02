@@ -28,6 +28,8 @@ void radio_cli_print_usage(void) {
     printf("  Continuous unmodulated carrier or infinite preamble for RF tests\r\n");
     printf("radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]\r\n");
     printf("  Frequency hopping schedule; no arguments prints it\r\n");
+    printf("radio frontend [on|off|lna <on|off>|filter <auto|isolate|915|868|bypass>]\r\n");
+    printf("  Receive front-end, LNA and band filters; no arguments prints the state\r\n");
     printf("radio regs read <addr> [len]\r\n");
     printf("  Read radio registers, address in decimal or 0x form\r\n");
     printf("radio regs write <addr> <hex>\r\n");
@@ -431,6 +433,8 @@ void radio_cli(PipeSide* pipe, FuriString* args, void* context) {
             radio_cli_command_test(radio, args);
         } else if(furi_string_equal_str(subcommand, "fhss")) {
             radio_cli_command_fhss(pipe, radio, args);
+        } else if(furi_string_equal_str(subcommand, "frontend")) {
+            radio_cli_command_frontend(pipe, radio, args);
         } else if(furi_string_equal_str(subcommand, "reset")) {
             Sx1262Status status = radio_service_reset(radio);
             printf((status == Sx1262StatusOk) ? "OK\r\n" : "Failed: %d\r\n", status);

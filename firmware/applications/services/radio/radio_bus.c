@@ -1,4 +1,5 @@
 #include "radio_bus.h"
+#include "radio_frontend.h"
 
 #include <furi.h>
 #include <furi_hal.h>
@@ -84,7 +85,9 @@ static void radio_bus_delay_ms(void* context, uint32_t ms) {
 
 static void radio_bus_set_rx_enable(void* context, bool enable) {
     UNUSED(context);
-    furi_hal_gpio_write(&gpio_sx1262_rxen, enable);
+    /* the driver says the chip is in Rx (true) or has left it (false): that is what
+     * the front-end and its LNA follow, the transmit path is DIO2's own */
+    radio_frontend_set_rx(enable);
 }
 
 static const Sx1262Bus radio_bus = {
@@ -103,12 +106,18 @@ const Sx1262Bus* radio_bus_get(void) {
 void radio_bus_diag(void) {
     FURI_LOG_I(
         TAG,
-        "gpio: nrst=%u rxen=%u busy=%u dio1=%u nss=%u",
+        "gpio: nrst=%u busy=%u dio1=%u nss=%u",
         furi_hal_gpio_read(&gpio_sx1262_nrst),
-        furi_hal_gpio_read(&gpio_sx1262_rxen),
         furi_hal_gpio_read(&gpio_sx1262_busy),
         furi_hal_gpio_read(&gpio_sx1262_dio1),
         furi_hal_gpio_read(&gpio_sx1262_nss));
+    FURI_LOG_I(
+        TAG,
+        "gpio: frontend=%u lna=%u filter=%u%u",
+        furi_hal_gpio_read(&gpio_radio_fe),
+        furi_hal_gpio_read(&gpio_radio_lna),
+        furi_hal_gpio_read(&gpio_radio_filter_b),
+        furi_hal_gpio_read(&gpio_radio_filter_a));
 
     /* last SPI transactions, oldest first */
     for(size_t i = 0; i < radio_bus_trace_count; i++) {

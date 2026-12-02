@@ -24,9 +24,14 @@ extern const GpioPin gpio_uart0_rx;
 
 /* SX1262 control lines */
 extern const GpioPin gpio_sx1262_nrst;
-extern const GpioPin gpio_sx1262_rxen;
 extern const GpioPin gpio_sx1262_busy;
 extern const GpioPin gpio_sx1262_dio1;
+
+/* Receive front-end: power, LNA and the two filter select bits */
+extern const GpioPin gpio_radio_fe;
+extern const GpioPin gpio_radio_lna;
+extern const GpioPin gpio_radio_filter_a;
+extern const GpioPin gpio_radio_filter_b;
 
 /* SX1262 SPI bus */
 extern const GpioPin gpio_sx1262_sck;
