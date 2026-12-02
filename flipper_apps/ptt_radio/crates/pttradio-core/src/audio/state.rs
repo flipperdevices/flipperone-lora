@@ -117,12 +117,15 @@ mod tests {
     #[test]
     fn levels_map_onto_percentages() {
         let levels = Levels {
-            capture_peak: 0.42,
+            capture_peak: 0.01,
             playback_peak: 1.7,
             ..Default::default()
         };
-        assert_eq!(levels.capture_percent(), 42);
+        // 0.01 is -40 dBFS: a third of a bar that spans 60 dB.
+        assert_eq!(levels.capture_percent(), 33);
         assert_eq!(levels.playback_percent(), 100);
+        // Silence is nothing on the scale, not the middle of it.
+        assert_eq!(Levels::default().capture_percent(), 0);
     }
     #[test]
     fn pcm_bytes_are_little_endian() {

@@ -113,8 +113,8 @@ fn the_volume_row_is_a_level_and_fills_to_it() {
 
 #[test]
 fn a_page_with_no_radio_still_draws_everything() {
-    // The failure is a dialog, and the rows still move: the page is a snapshot, not a report
-    // on whether the modem answered.
+    // The failure is a dialog over the page, and the page underneath it is still drawn:
+    // the rows are a snapshot, not a report on whether the modem answered.
     let state = RadioApp::headless(LinkStats::default(), "the radio refused its configuration");
     let v = state.view();
     assert!(!v.dialog.is_empty());

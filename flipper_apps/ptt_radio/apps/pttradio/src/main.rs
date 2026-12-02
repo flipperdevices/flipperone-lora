@@ -26,6 +26,7 @@ mod error_text;
 mod input;
 mod labels;
 mod logging;
+mod messages;
 mod model;
 mod render;
 mod session;
@@ -56,7 +57,22 @@ pub struct RadioApp {
     /// must draw whether or not a radio is there.
     table: ModeTable,
     /// Why there is no session, empty when there is one.
-    failure: String,
+    pub(crate) failure: String,
+    /// When the next attempt to reach the radio is due; `None` when there is nothing to
+    /// retry, which is a live session or a page that never had one.
+    pub(crate) next_attempt: Option<Instant>,
+    /// Whether the page keeps trying the radio. Off in tests: a unit test about the page
+    /// must not open a real port.
+    pub(crate) reconnect: bool,
+    /// The attempt in flight, if any. Opening a port can take seconds on a modem that
+    /// answers nothing, and the page has to keep drawing while it does.
+    pub(crate) attempting: Option<std::sync::mpsc::Receiver<anyhow::Result<Session>>>,
+    /// The last open error, so a retry that fails the same way is not logged again.
+    pub(crate) last_error: String,
+    /// Whether the page lost a link that was working, as opposed to never having one. A
+    /// lost link keeps the sentence it was lost with; a page that never opened shows the
+    /// error of the moment.
+    pub(crate) lost: bool,
     /// The transmit window the device reported: the frequency row clamps to it and the
     /// power row wraps inside it. The chip's own range when there is no device.
     pub limits: Limits,

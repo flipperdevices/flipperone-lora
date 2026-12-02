@@ -69,13 +69,21 @@ impl RadioApp {
         v.dialog_x = DIALOG_X;
         v.dialog_y = DIALOG_Y;
         v.dialog_w = DIALOG_W;
-        v.dialog = if self.failure.is_empty() {
-            self.note_dialog()
-        } else {
+        v.dialog = match self.dialog_text() {
             // Wrapped to the dialog's own inner width, not the page's: the frame is 128 wide
             // inside a 144-wide page's margins, and a line measured against `CW` would run
             // out of the box the modal draws it in.
-            crate::error_text::wrap_to(&self.failure, DIALOG_TEXT_W)
+            Some(text) => {
+                // A page that is waiting on the radio says so: without it a dialog that
+                // stays up reads as a dead end rather than as a page that will recover.
+                let text = if self.next_attempt.is_some() {
+                    format!("{text}\nRetrying.")
+                } else {
+                    text.to_owned()
+                };
+                crate::error_text::wrap_to(&text, DIALOG_TEXT_W)
+            }
+            None => Vec::new(),
         };
         // The arrow names the key that opens the setup page, so it is on the radio page -
         // and not over a dialog or a picker, because that key's press would go to them.
@@ -379,19 +387,6 @@ impl RadioApp {
             ink: BLACK,
         });
         scale(v, X, y + METER_SCALE_DY, CW, fill, BLACK);
-    }
-
-    /// The note, as a dialog, when it says something a person has to notice.
-    ///
-    /// A note that only repeats the row that just moved is noise: the chip already shows it.
-    /// What earns a dialog is a failure - a radio that would not take a setting, an audio
-    /// device that would not swap.
-    fn note_dialog(&self) -> Vec<String> {
-        if self.note_failed {
-            crate::error_text::wrap_to(&self.note, CW)
-        } else {
-            Vec::new()
-        }
     }
 }
 

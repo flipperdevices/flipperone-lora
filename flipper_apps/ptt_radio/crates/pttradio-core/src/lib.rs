@@ -16,9 +16,10 @@ pub mod radio_config;
 pub mod recorder;
 pub mod resample;
 
-pub use audio::{AudioBackend, BackendKind, Levels, NullBackend};
+pub use audio::{AudioBackend, AudioError, BackendKind, Levels, NullBackend};
 pub use codec::{CodecSupport, CODEC2_MODE_450};
 pub use config::ConfigError;
 pub use link::{Link, LinkConfig, LinkError, LinkStats};
 pub use modes::{table_text, Codec, ModeSpec, ModeTable};
 pub use radio::{DeviceInfo, Limits, Radio, RadioError};
+pub use radiomodem::{ClientError, DeviceError, TransportError};

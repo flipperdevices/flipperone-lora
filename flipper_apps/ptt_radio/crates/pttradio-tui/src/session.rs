@@ -5,7 +5,7 @@
 //! method per key.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -21,7 +21,7 @@ pub struct Session {
     port: String,
     firmware: String,
     frequency_hz: AtomicU32,
-    power_dbm: AtomicU32,
+    power_dbm: AtomicI32,
     /// The transmit window the board reported at open, Hz and dBm.
     limits: Limits,
 }
@@ -94,7 +94,7 @@ impl Session {
             port,
             firmware,
             frequency_hz: AtomicU32::new(frequency_hz),
-            power_dbm: AtomicU32::new(power_dbm.max(0) as u32),
+            power_dbm: AtomicI32::new(power_dbm),
             limits,
         })
     }
@@ -173,11 +173,11 @@ impl Session {
 
     /// Step the TX power by 1 dBm inside the window the board reported.
     pub fn power_step(&self, steps: i32) -> String {
-        let current = self.power_dbm.load(Ordering::SeqCst) as i32;
+        let current = self.power_dbm.load(Ordering::SeqCst);
         let next = self.limits.clamp_power(current + steps);
         match self.link.set_power(next) {
             Ok(()) => {
-                self.power_dbm.store(next.max(0) as u32, Ordering::SeqCst);
+                self.power_dbm.store(next, Ordering::SeqCst);
                 format!("power {next} dBm")
             }
             Err(err) => format!("power change failed: {err}"),

@@ -10,7 +10,7 @@ mod shared;
 pub mod stats;
 pub mod tx;
 
-use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -88,7 +88,7 @@ pub struct Link {
     pub running: AtomicBool,
     pub capture_enabled: bool,
     pub frequency_hz: AtomicU32,
-    pub power_dbm: AtomicU32,
+    pub power_dbm: AtomicI32,
     threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
@@ -141,7 +141,7 @@ impl Link {
             running: AtomicBool::new(false),
             capture_enabled,
             frequency_hz: AtomicU32::new(config.frequency_hz),
-            power_dbm: AtomicU32::new(config.power_dbm.max(0) as u32),
+            power_dbm: AtomicI32::new(config.power_dbm),
             threads: Mutex::new(Vec::new()),
         })
     }

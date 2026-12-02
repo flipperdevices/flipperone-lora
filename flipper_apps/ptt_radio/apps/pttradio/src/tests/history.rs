@@ -4,27 +4,27 @@ use std::time::Duration;
 #[test]
 fn the_block_shows_the_level_of_the_direction_it_is_going() {
     let mut stats = pttradio_core::link::LinkStats::default();
-    stats.levels.capture_peak = 0.42;
-    stats.levels.playback_peak = 0.77;
+    stats.levels.capture_peak = 1.0; // 0 dBFS, the top of the bar
+    stats.levels.playback_peak = 0.01; // -40 dBFS, a third of it
 
     // Receiving: the playback level; transmitting: the capture one.
-    assert_eq!(view::level_line(&stats, false), (77, "RX"));
-    assert_eq!(view::level_line(&stats, true), (42, "TX"));
+    assert_eq!(view::level_line(&stats, false), (33, "RX"));
+    assert_eq!(view::level_line(&stats, true), (100, "TX"));
 
     // The word is only there while a direction is live.
     assert_eq!(
         view::level_line_live(&stats, true, true, false),
-        Some((42, Some("TX"))),
+        Some((100, Some("TX"))),
         "the key is down: tx"
     );
     assert_eq!(
         view::level_line_live(&stats, false, true, true),
-        Some((77, Some("RX"))),
+        Some((33, Some("RX"))),
         "a packet is arriving: rx"
     );
     assert_eq!(
         view::level_line_live(&stats, false, true, false),
-        Some((77, None)),
+        Some((33, None)),
         "between transmissions there is no word, and the line is still drawn"
     );
 

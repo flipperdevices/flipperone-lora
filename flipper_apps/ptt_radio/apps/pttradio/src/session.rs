@@ -53,13 +53,14 @@ impl Session {
                     .iter()
                     .map(|mode| format!("{} ({})", mode.name, mode.codec.name()))
                     .collect();
-                format!(
+                crate::log(&format!(
                     "no mode can run here: need {}; codec2 {}, codec2-450 {}, opus {}",
                     wanted.join(", "),
                     yes_no(support.codec2),
                     yes_no(support.codec2_450),
                     yes_no(support.opus)
-                )
+                ));
+                "no mode can run here"
             })?;
 
         let device = radio.config();
@@ -139,15 +140,20 @@ impl Session {
             mode.codec.name()
         ));
         link.start().map_err(|err| {
-            let text = format!("{err:#}");
-            anyhow::anyhow!(
-                "the radio refused its configuration.\n\
-                 If it worked before, reset the modem: `radio reset` on /dev/ttyACM1.\n\
-                 {text}"
-            )
+            // The hint is for the log: `radio reset` is a command line, and the page has no
+            // room for one.
+            crate::log(&format!(
+                "link start failed: {err:#}; if it worked before, `radio reset` on the CLI port"
+            ));
+            err
         })?;
 
         Ok(Self { link, table, limits })
+    }
+
+    /// The serial port the link is on: the second half of "is the modem still there".
+    pub fn port(&self) -> &std::path::Path {
+        self.link.radio.port()
     }
 
     pub fn stats(&self) -> LinkStats {

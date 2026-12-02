@@ -49,12 +49,18 @@ impl RadioApp {
         if key == Key::Escape {
             return false;
         }
-        // A dialog is acknowledged by any other press, and that press does nothing else: it
-        // is the only thing on the page that blocks, so the press that dismisses it must not
-        // also move a row underneath.
+        // A page with no radio is blocked outright: there is nothing a key could do without
+        // one, so the reason stays on screen and every press is spent on it. Back is spent
+        // too - sending the app to the background would leave the same blocked page behind
+        // it. Escape, handled above, is the way out.
+        if !self.failure.is_empty() {
+            return true;
+        }
+        // A failure the live link reported is acknowledged by any other press, and that
+        // press does nothing else: it is the only thing on the page that blocks, so the
+        // press that dismisses it must not also move a row underneath.
         if self.note_failed {
-            self.note_failed = false;
-            self.note.clear();
+            self.dismiss_dialog();
             return true;
         }
         if let Some(highlighted) = self.picking {

@@ -101,7 +101,7 @@ impl Link {
         let mode = self.shared.mode.lock().unwrap().clone();
         self.radio
             .set_config(mode.radio_config(Some(self.frequency_hz()), Some(dbm)))?;
-        self.power_dbm.store(dbm.max(0) as u32, Ordering::SeqCst);
+        self.power_dbm.store(dbm, Ordering::SeqCst);
         self.shared.log(format!("power {dbm} dBm"));
         Ok(())
     }
@@ -178,7 +178,7 @@ impl Link {
     }
 
     pub fn power_dbm(&self) -> i32 {
-        self.power_dbm.load(Ordering::SeqCst) as i32
+        self.power_dbm.load(Ordering::SeqCst)
     }
 
     pub fn log_lines(&self) -> Vec<String> {

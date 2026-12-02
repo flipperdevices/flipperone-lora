@@ -108,7 +108,7 @@ impl RadioApp {
         if let Some(session) = &self.session {
             if let Err(err) = session.set_frequency(next) {
                 self.wanted_frequency = None;
-                self.fail(format!("frequency: {err}"));
+                self.fail_at("frequency", &err);
             }
         }
         self.remember();
@@ -128,7 +128,7 @@ impl RadioApp {
         if let Some(session) = &self.session {
             if let Err(err) = session.set_power(next) {
                 self.wanted_power = None;
-                self.fail(format!("power: {err}"));
+                self.fail_at("power", &err);
             }
         }
         self.remember();
@@ -205,7 +205,7 @@ impl RadioApp {
             session.set_audio(None, Some(&id))
         };
         if let Err(err) = result {
-            self.fail(format!("audio: {err}"));
+            self.fail_at("audio device", &err);
         }
         self.remember();
     }
@@ -221,7 +221,7 @@ impl RadioApp {
             return;
         };
         if let Err(err) = session.set_mode(spec) {
-            self.fail(format!("mode: {err}"));
+            self.fail_at("mode", &err);
         }
         self.remember();
     }
@@ -234,7 +234,7 @@ impl RadioApp {
     pub(crate) fn step_audio(&mut self, input: bool, step: i32) {
         let ids = self.audio_ids(input);
         if ids.len() < 2 {
-            self.fail("audio: only one device on this host".to_owned());
+            self.fail("Only one audio device here.".to_owned());
             return;
         }
         let current = if input {

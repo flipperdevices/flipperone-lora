@@ -99,13 +99,18 @@ build_codec2() {
 build_app() {
     echo "== app: cross-building in flipctl-cross ==" >&2
     mkdir -p "$XT" "$CARGO_HOME_DIR"
+    # Only the app's directory is mounted, so the shared `protobuf/` at the repository
+    # root is mounted on its own: the schema lives outside the app's tree, and the
+    # crate's build script cannot walk up to it from here.
     docker run --rm -u "$(id -u):$(id -g)" \
         -v "$HERE:/src" -w /src \
+        -v "$HERE/../..:/repo:ro" \
         -v "$XT:/target" -e CARGO_TARGET_DIR=/target \
         -v "$CARGO_HOME_DIR:/cargo" -e CARGO_HOME=/cargo \
+        -e RADIOMODEM_PROTO=/repo/protobuf/radio_modem.proto \
         ptt-cross sh -c \
             "cargo build --release --locked --target $TARGET \
-                 --manifest-path apps/$APP/Cargo.toml" >&2
+                 --manifest-path apps/$APP/Cargo.toml" >&2 || return 1
     echo "$XT/$TARGET/release/pttradio-app"
 }
 
@@ -184,9 +189,12 @@ pack "$bin" "$codec2"
 
 if [ "${1:-}" = --install ]; then
     # flipctl's key for a bundle is `"<folder under ~/Apps>-<bundle stem>"`, so the folder is
-    # part of the app's name: `PTT/pttradio-aarch64` is the key `PTT-pttradio-aarch64`.
+    # part of the app's name: `Radio Module/pttradio-aarch64` is the key
+    # `Radio Module-pttradio-aarch64`. The copy goes through `cat` because a remote path with
+    # a space is one `scp` quoting mistake away from landing in the wrong place.
     echo "== installing on $DEVICE ==" >&2
-    ssh "user@$DEVICE" 'mkdir -p ~/Apps/PTT'
-    scp -q "$OUT/$APP-aarch64.fap.AppImage" "user@$DEVICE:~/Apps/PTT/"
-    ssh "user@$DEVICE" "ls -la ~/Apps/PTT/"
+    ssh "user@$DEVICE" 'mkdir -p "$HOME/Apps/Radio Module"'
+    ssh "user@$DEVICE" 'cat > "$HOME/Apps/Radio Module/pttradio-aarch64.fap.AppImage"' \
+        < "$OUT/$APP-aarch64.fap.AppImage"
+    ssh "user@$DEVICE" 'ls -la "$HOME/Apps/Radio Module/"'
 fi

@@ -6,15 +6,17 @@ use crate::model::{HISTORY, RX_HOLD};
 use crate::settings::Settings;
 use crate::*;
 
+/// How long the page waits before it tries the radio again.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl RadioApp {
     /// Open the radio and start the link; a failure becomes the page's dialog.
     pub fn new() -> Self {
         let (session, failure) = match Session::open() {
             Ok(session) => (Some(session), String::new()),
             Err(err) => {
-                let text = format!("{err:#}");
-                log(&format!("open failed: {text}"));
-                (None, text)
+                log(&format!("open failed: {err:#}"));
+                (None, messages::open(&err))
             }
         };
         Self::with_session(session, failure)
@@ -87,10 +89,20 @@ impl RadioApp {
             .unwrap_or_else(load_table);
         // The device's own transmit window; the chip's when nothing answered.
         let limits = session.as_ref().map(Session::limits).unwrap_or_default();
+        // A page that failed to open keeps trying: the modem is usually a cable away. A page
+        // built for a test must not, or the test would open a real port.
+        let reconnect = !cfg!(test);
+        let next_attempt = (reconnect && session.is_none() && !failure.is_empty())
+            .then(|| Instant::now() + RETRY);
         Self {
             session,
             table,
+            last_error: failure.clone(),
+            lost: false,
             failure,
+            next_attempt,
+            reconnect,
+            attempting: None,
             limits,
             screen: Screen::Main,
             stats,
@@ -134,11 +146,7 @@ impl RadioApp {
         if self.session.is_some() {
             return true;
         }
-        self.note = if self.failure.is_empty() {
-            "no radio".to_owned()
-        } else {
-            format!("no radio: {}", self.failure)
-        };
+        self.note = "No radio.".to_owned();
         self.note_failed = true;
         false
     }
@@ -157,6 +165,7 @@ impl RadioApp {
     /// in `stats` would be replaced by the next tick, which is a page whose frequency snaps
     /// back a tenth of a second after the key is pressed.
     pub(crate) fn tick(&mut self) {
+        self.poll_radio();
         if let Some(session) = &self.session {
             self.stats = session.stats();
         }
@@ -173,6 +182,109 @@ impl RadioApp {
             Some(dbm) if self.stats.power_dbm == dbm => self.wanted_power = None,
             Some(dbm) => self.stats.power_dbm = dbm,
             None => {}
+        }
+    }
+
+    /// Keep the link alive: notice a modem that went away, and keep trying to reach one that
+    /// is not there yet.
+    ///
+    /// A modem unplugged mid-run takes the link with it - the transport reports the failure
+    /// and the snapshot stops saying it is connected - so the page says what happened and
+    /// blocks. Both that case and a page that never opened try again every [`RETRY`]: the
+    /// modem is usually a cable away, and the page comes back on its own when it returns.
+    ///
+    /// Nothing here blocks the page: the teardown and each attempt run on their own thread,
+    /// because a port that answers nothing can take seconds to give up on.
+    pub(crate) fn poll_radio(&mut self) {
+        if !self.reconnect {
+            return;
+        }
+        // Two signs of a modem that went away: the transport saw the port fail, and the
+        // device node is gone. The second one covers a port whose reader has not noticed
+        // yet - a tty that returns nothing rather than an error.
+        let lost = self.session.as_ref().is_some_and(|session| {
+            !session.stats().connected || !session.port().exists()
+        });
+        if lost {
+            log("the radio modem disconnected");
+            if let Some(session) = self.session.take() {
+                std::thread::spawn(move || session.shutdown());
+            }
+            self.ptt.store(false, Ordering::SeqCst);
+            self.keyed_at = None;
+            self.picking = None;
+            self.wanted_frequency = None;
+            self.wanted_power = None;
+            self.failure = "Radio modem lost.".to_owned();
+            self.lost = true;
+            self.next_attempt = Some(Instant::now() + RETRY);
+            return;
+        }
+        // What the attempt in flight came back with.
+        if let Some(maybe) = self.attempting.as_ref().map(|rx| rx.try_recv()) {
+            match maybe {
+                Ok(Ok(session)) => {
+                    self.attempting = None;
+                    self.adopt(session);
+                }
+                Ok(Err(err)) => {
+                    self.attempting = None;
+                    self.retry_failed(&err);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.attempting = None;
+                }
+            }
+            return;
+        }
+        if !self.next_attempt.is_some_and(|at| Instant::now() >= at) {
+            return;
+        }
+        self.next_attempt = Some(Instant::now() + RETRY);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Session::open());
+        });
+        self.attempting = Some(rx);
+    }
+
+    /// Take a link that came back: the page goes live on it where it was.
+    fn adopt(&mut self, session: Session) {
+        // The new link is built from the settings file, and every change writes it, so the
+        // page and the link agree. The volume is the one thing the link takes from the app
+        // rather than the file.
+        session.set_volume(self.stats.volume);
+        self.stats = session.stats();
+        self.limits = session.limits();
+        let (audio_in, audio_out) = session.audio_devices();
+        self.audio_in = audio_in;
+        self.audio_out = audio_out;
+        self.failure.clear();
+        self.note.clear();
+        self.note_failed = false;
+        self.last_error.clear();
+        self.lost = false;
+        self.next_attempt = None;
+        self.session = Some(session);
+        log("the radio modem is back");
+    }
+
+    /// An attempt that found nothing: the page says why, and keeps the same text while it
+    /// keeps trying.
+    fn retry_failed(&mut self, err: &anyhow::Error) {
+        let text = messages::open(err);
+        if text != self.last_error {
+            log(&format!("reconnect failed: {err:#}"));
+            self.last_error = text.clone();
+        }
+        // After a link that was live the page keeps the sentence it lost it with: the open
+        // error is the same every two seconds, and swapping it in would make the dialog
+        // read like a log. A page that never opened says what is wrong right now.
+        if !self.lost {
+            self.failure = text;
         }
     }
 
@@ -221,6 +333,36 @@ impl RadioApp {
         log(&format!("failed: {note}"));
         self.note = note;
         self.note_failed = true;
+    }
+
+    /// A failure that carries a chain: the log gets the whole of it, the page the sentence.
+    pub(crate) fn fail_at(&mut self, what: &str, err: &anyhow::Error) {
+        log(&format!("{what}: {err:#}"));
+        self.note = messages::setting(what, err);
+        self.note_failed = true;
+    }
+
+    /// The dialog the page is showing, if any.
+    ///
+    /// A failed open blocks the page: without a radio there is nothing a key could do, so
+    /// the reason stays on screen until the app is closed and restarted with one. A failure
+    /// the live link reported is different - the page under it still works - and is
+    /// acknowledged by the next press.
+    pub(crate) fn dialog_text(&self) -> Option<&str> {
+        if !self.failure.is_empty() {
+            Some(&self.failure)
+        } else if self.note_failed {
+            Some(&self.note)
+        } else {
+            None
+        }
+    }
+
+    /// Put a note's dialog away. The reason there is no radio is not one of these: it goes
+    /// only when the app does.
+    pub(crate) fn dismiss_dialog(&mut self) {
+        self.note_failed = false;
+        self.note.clear();
     }
 
     pub(crate) fn close(&mut self) {

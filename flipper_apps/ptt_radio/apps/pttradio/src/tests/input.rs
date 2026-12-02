@@ -350,6 +350,53 @@ fn a_dialog_is_dismissed_by_the_next_press_and_only_that() {
 }
 
 #[test]
+fn a_page_waiting_for_the_radio_says_it_is_retrying() {
+    let mut state = RadioApp::headless(live(), "no radio modem found");
+    // Nothing scheduled: the page is a page, and the dialog is the whole of it.
+    let quiet = state.view().dialog.join(" ");
+    assert!(!quiet.contains("Retrying"), "{quiet:?}");
+
+    // A retry is due or in flight: the dialog says the page will come back by itself.
+    state.next_attempt = Some(Instant::now());
+    let waiting = state.view().dialog.join(" ");
+    assert!(
+        waiting.contains("Retrying."),
+        "the dialog says it will recover: {waiting:?}"
+    );
+}
+
+#[test]
+fn a_page_with_no_radio_is_blocked_by_the_reason_it_has_none() {
+    let mut state = RadioApp::headless(live(), "no radio modem found");
+    assert!(
+        !state.view().dialog.is_empty(),
+        "a failed open earns a dialog"
+    );
+    let before = state.stats.frequency_hz;
+    // Every key is spent on the reason: no row moves, no page opens, and the dialog stays.
+    for key in [Key::Right, Key::Down, Key::Up, Key::Ok, Key::Run, Key::Ptt] {
+        assert!(state.key(key), "{key:?} was passed on instead of spent");
+        assert!(
+            !state.view().dialog.is_empty(),
+            "{key:?} dismissed the reason"
+        );
+        assert_eq!(
+            state.stats.frequency_hz, before,
+            "{key:?} moved a row under the dialog"
+        );
+        assert_eq!(state.screen, Screen::Main, "{key:?} opened the setup page");
+    }
+    // Back is spent as well: backgrounding the app would leave the same blocked page.
+    assert!(state.key(Key::Back), "Back is spent, not handed on");
+
+    // Escape is the way out, and it closes the app.
+    assert!(
+        !state.key(Key::Escape),
+        "Escape over the reason still closes the app"
+    );
+}
+
+#[test]
 fn a_new_failure_earns_a_new_dialog() {
     let mut state = app();
     state.fail("audio: only one device on this host".to_owned());

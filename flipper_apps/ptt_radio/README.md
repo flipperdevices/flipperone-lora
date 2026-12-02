@@ -61,6 +61,11 @@ picked, `Ok` opens a list on a row that has one and steps forward on a row that 
 `Back` goes up one level and, from the radio page, puts the app in the background with the
 radio still running; `Escape` closes the app from any level.
 
+A page with no radio behind it is blocked by the reason it has none, and the dialog stays:
+there is nothing a key could do without one, and `Escape` is the way out. The page keeps
+trying the modem every two seconds, so plugging it back in - or plugging it in after the app
+was started - brings the page back on its own, on the settings it was showing.
+
 | | Radio | Setup |
 |---|---|---|
 | top | the frequency block: outlined while there is signal, inverted while transmitting, the modulation left and the codec right, the number and the level graph inside | the title |
@@ -180,6 +185,8 @@ build script and Codec2. No aarch64 toolchain or Rust target on the host.
 
 A bundle copied into a running flipctl's `~/Apps` appears in `/apps.json` at once but not in
 the list its launch endpoint uses until it rescans, so restart `flipctl` after `--install`.
+`--install` puts it in `~/Apps/Radio Module`, which is the group the panel shows it under and
+the first half of its key (`Radio Module-pttradio-aarch64`).
 
 `scripts/build.sh` follows the framework's layout on purpose: `apps/pttradio` is the app,
 its `app.toml` is the manifest, and the bundle is staged by the framework's

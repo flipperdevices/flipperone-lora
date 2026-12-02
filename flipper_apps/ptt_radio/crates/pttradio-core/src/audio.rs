@@ -45,11 +45,11 @@ pub struct Levels {
 
 impl Levels {
     pub fn capture_percent(&self) -> i32 {
-        (self.capture_peak.abs() * 100.0).clamp(0.0, 100.0) as i32
+        percent(self.capture_peak)
     }
 
     pub fn playback_percent(&self) -> i32 {
-        (self.playback_peak.abs() * 100.0).clamp(0.0, 100.0) as i32
+        percent(self.playback_peak)
     }
 
     pub fn capture_dbfs(&self) -> f64 {
@@ -59,6 +59,19 @@ impl Levels {
     pub fn playback_dbfs(&self) -> f64 {
         20.0 * f64::from(self.playback_rms + 1e-9).log10()
     }
+}
+
+/// A peak as a percentage of the bar, on a dB scale.
+///
+/// Linear peak made the microphone unreadable: room noise sits near -50 dBFS and a voice
+/// near -25, which is 2% and 10% of a linear bar - a meter that never moves. Sixty
+/// decibels across the bar is the usual audio meter, and silence is zero.
+fn percent(peak: f32) -> i32 {
+    if peak <= 0.0 {
+        return 0;
+    }
+    let db = 20.0 * peak.log10();
+    ((db + 60.0) / 60.0 * 100.0).clamp(0.0, 100.0).round() as i32
 }
 
 /// Capture and playback at 48 kHz mono.
