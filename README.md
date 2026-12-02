@@ -2,9 +2,8 @@
 
 Firmware for an RP2350 + SX1262 radio modem device. The device is a
 transparent USB <-> SX1262 bridge: radio payload data is transferred
-as-is and the host has full control over all SX1262 features - all LoRa
-and GFSK modulation parameters, frequency, TX power, PA configuration,
-TCXO, raw register access and so on.
+as-is and the host controls the modulation parameters, frequency, TX
+power, packet shape and raw registers.
 
 The architecture follows the
 [flipperone-debug-probe](https://github.com/flipperdevices/flipperone-debug-probe)
@@ -20,14 +19,16 @@ in `lib/drivers`.
 - Transparent radio bridge, payload data 1..255 bytes, as-is
 - Full SX1262 control: LoRa (SF5-12, BW 7.8-500 kHz, CR 4/5-4/8, LDRO,
   sync word, CRC, IQ, implicit header) and GFSK (bit rate, deviation,
-  Rx bandwidth, shaping, preamble detector, sync word, address filtering,
-  CRC type/seed/polynomial, whitening)
+  Rx bandwidth, shaping, preamble detector, sync word, CRC
+  type/seed/polynomial, whitening)
 - Frequency, TX power, PA ramp, boosted Rx gain
 - Board level hardware options are fixed per target in
   `targets/<target>/config/board_config.h` and are not part of the
-  protocol: TCXO voltage/delay, regulator mode, RF switch control, the PA
-  configuration (duty cycle / HP max, tuned for the full -9..+22 dBm range)
-  and the Tx/Rx fallback mode
+  protocol: TCXO voltage/delay, regulator mode, DIO2 TX enable, the PA
+  configuration (duty cycle / HP max, tuned for the full -9..+22 dBm range),
+  the Tx/Rx fallback mode, the board's transmit window, its front-end gain
+  and the receive filter bands. The transmit window is reported in
+  `DeviceInfo`.
 - RF test modes: unmodulated carrier and infinite preamble
 - Raw register read/write access
 - RX with metadata: RSSI, SNR, frequency error, CRC status
@@ -65,6 +66,11 @@ covers a band from `board_config.h` (25 MHz wide for now) and anything outside
 both bands takes the bypass - and the front-end and LNA are on while the chip
 receives, off while it transmits.
 
+The transmit power a host asks for is the power at the antenna:
+`BOARD_RADIO_FE_GAIN_DB` in `board_config.h` says what the front-end between the
+chip and the connector does with it, and the chip is set to `requested - gain`
+(0 dB on the current boards, where the PA drives the connector directly).
+
 ## Architecture
 
 ```
@@ -80,9 +86,12 @@ firmware/
       radio.c        service thread, command dispatch, interrupt entry
       radio_tx.c     Tx queue and transmission results
       radio_rx.c     reception and received packets
-      radio_config.c board defaults
+      radio_fhss.c   the hop engine
+      radio_frontend.c receive front-end: power, LNA, band filters
+      radio_config.c board defaults, board limits, power mapping
+      radio_bus.c    SPI/GPIO implementation of the driver's bus
       radio_cli*.c   `radio` command: dispatch, parameters, parsing
-    notification/  TX/RX LED
+    notification/  status LED: solid while transmitting, a short blink on RX
   lib/
     drivers/sx1262/  SX1262 driver (transport agnostic, unit tested on device)
       sx1262.c          lifecycle and pure helpers
@@ -93,7 +102,7 @@ firmware/
     nanopb/          nanopb runtime (submodule)
     cli/ containers/ toolbox/ corelibs/ freertos/   framework libraries
   targets/f150/
-    config/board_config.h   board hardware options (TCXO, regulator, RF switch)
+    config/board_config.h   board options, transmit window, front-end, filters
     furi_hal/      GPIO, SPI, UART, USB CDC, flash, ...
   scripts/       gen_proto.sh, regenerates protobuf/ into lib/protobuf and the host package
   tests/python/  host-side pytest suite (framing parity, RPC client)
@@ -177,7 +186,7 @@ frequency; setting a parameter of the inactive modem is refused, because
 both groups share one union.
 
 Hardware fixed and therefore not settable: TCXO voltage/delay, regulator
-mode, DIO2 RF switch, PA duty cycle / HP max and the fallback mode. They
+mode, DIO2 TX enable, PA duty cycle / HP max and the fallback mode. They
 come from `targets/<target>/config/board_config.h`; the PA configuration
 there (`0x04`/`0x07`) is what gives the full -9..+22 dBm range, the host
 only picks the power in dBm.
@@ -201,10 +210,10 @@ afterwards, so the dump cannot leave the chip with probe settings.
 ### GFSK addressing
 
 Not implemented. The SX1262 can compare a node/broadcast address, but only in
-fixed-length packets (see `NOTES.md` for the measurements), and the register is
-shared between "my address" and "address to transmit", which makes it a poor
-fit for a transparent bridge. Filtering is left to the host: put the address in
-front of the payload and drop what is not yours before handing it on.
+fixed-length packets, and the register is shared between "my address" and
+"address to transmit", which makes it a poor fit for a transparent bridge.
+Filtering is left to the host: put the address in front of the payload and drop
+what is not yours before handing it on.
 
 ### Sleep
 
@@ -280,7 +289,8 @@ unit_tests
 ```
 
 The CLI command runs every suite — COBS, CRC-16, framing, the SX1262 driver
-against a mock SPI bus and the protobuf roundtrips — and prints a summary:
+against a mock SPI bus, the hop sequence, the board transmit window, the
+receive filter choice and the protobuf roundtrips — and prints a summary:
 
 ```
 cobs_roundtrip_short()

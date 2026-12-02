@@ -37,6 +37,13 @@ void radio_service_clear_activity(RadioService* instance) {
 /* Command handlers                                                 */
 /* ---------------------------------------------------------------- */
 
+/** Program the chip: board options and the antenna-to-chip power mapping, one place */
+static Sx1262Status radio_service_apply_to_chip(RadioService* instance, const Sx1262Config* config) {
+    Sx1262Config chip;
+    radio_service_config_to_chip(config, &chip);
+    return sx1262_apply_config(instance->radio, &chip);
+}
+
 static void radio_service_cmd_configure(RadioService* instance, RadioCommand* command) {
     radio_service_clear_activity(instance);
 
@@ -45,7 +52,7 @@ static void radio_service_cmd_configure(RadioService* instance, RadioCommand* co
         command->status = Sx1262StatusInvalidParameter;
         return;
     }
-    command->status = sx1262_apply_config(instance->radio, &command->config);
+    command->status = radio_service_apply_to_chip(instance, &command->config);
     if(command->status == Sx1262StatusOk) {
         instance->config = command->config;
         /* the board filters follow the carrier */
@@ -113,7 +120,7 @@ static void radio_service_cmd_rx_stop(RadioService* instance, RadioCommand* comm
 static void radio_service_cmd_reset(RadioService* instance, RadioCommand* command) {
     command->status = sx1262_init(instance->radio);
     if(command->status == Sx1262StatusOk) {
-        command->status = sx1262_apply_config(instance->radio, &instance->config);
+        command->status = radio_service_apply_to_chip(instance, &instance->config);
         if(command->status == Sx1262StatusOk) {
             radio_frontend_set_frequency(instance->config.frequency);
         }
@@ -389,7 +396,7 @@ static void radio_service_bringup(RadioService* instance) {
         return;
     }
 
-    if(sx1262_apply_config(instance->radio, &instance->config) == Sx1262StatusOk) {
+    if(radio_service_apply_to_chip(instance, &instance->config) == Sx1262StatusOk) {
         FURI_LOG_I(RADIO_TAG, "SX1262 initialized");
         radio_frontend_set_frequency(instance->config.frequency);
     } else {

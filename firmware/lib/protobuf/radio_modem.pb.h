@@ -127,13 +127,14 @@ typedef struct _flipperone_radio_modem_FhssConfig {
 
 /* Full SX1262 radio configuration. Applied atomically.
  Fixed by the board design and therefore not part of the protocol:
- TCXO voltage/delay, regulator mode, DIO2 RF switch control, the PA
- configuration (duty cycle / HP max) and the fallback mode. They live in
- `targets/<target>/config/board_config.h`. */
+ TCXO voltage/delay, regulator mode, DIO2 TX enable, the PA configuration
+ (duty cycle / HP max) and the fallback mode. They live in
+ `targets/<target>/config/board_config.h`; the transmit window and the
+ front-end gain are reported in DeviceInfo. */
 typedef struct _flipperone_radio_modem_RadioConfig {
     flipperone_radio_modem_Modulation modulation;
-    uint32_t frequency; /* Hz */
-    int32_t tx_power; /* dBm, -9..22, PA configuration is fixed by the board */
+    uint32_t frequency; /* Hz, inside the DeviceInfo window */
+    int32_t tx_power; /* dBm at the antenna, inside the DeviceInfo window */
     flipperone_radio_modem_PaRamp tx_ramp;
     bool rx_boosted_gain;
     uint32_t preamble_length; /* symbols (LoRa) or bits (GFSK) */

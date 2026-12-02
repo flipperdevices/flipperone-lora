@@ -47,7 +47,7 @@ Sx1262Status sx1262_io_read_command(
 /** Leave sleep mode with a bare NSS edge (no BUSY handshake). */
 Sx1262Status sx1262_io_ensure_awake(Sx1262* instance);
 
-/** Drive the board's RF switch to the Rx path. */
+/** Switch the board's receive path on or off. */
 void sx1262_io_set_rx_enable(Sx1262* instance, bool enable);
 
 /* --- sx1262_config.c: packet parameters ------------------------------------ */

@@ -171,7 +171,7 @@ Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single)
     params[1] = (uint8_t)((timeout >> 8) & 0xFF);
     params[2] = (uint8_t)(timeout & 0xFF);
 
-    /* route the RF switch to the Rx path before entering Rx */
+    /* switch the receive front-end on before entering Rx */
     sx1262_io_set_rx_enable(instance, true);
     status = sx1262_io_write_command(instance, SX1262_CMD_SET_RX, params, 3);
     if(status != Sx1262StatusOk) {

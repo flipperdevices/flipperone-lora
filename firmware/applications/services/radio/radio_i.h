@@ -142,20 +142,23 @@ void radio_service_clear_activity(RadioService* instance);
 /* --- radio_config.c ------------------------------------------------------- */
 
 /**
- * Stamp the board level hardware options (TCXO, regulator, RF switch, PA)
+ * Stamp the board level hardware options (TCXO, regulator, DIO2 TX enable, PA)
  * onto a configuration. They are fixed by the board design and not controlled
  * through the host protocol.
  */
 void radio_service_apply_board_config(Sx1262Config* config);
 
 /**
- * Whether a configuration is inside what the board may transmit on: the
- * frequency and power ranges from board_config.h.
- *
- * The driver validates against the chip's own limits; this is the narrower
- * board limit, and the radio service refuses anything outside it.
+ * Whether a configuration is inside the board's frequency and power ranges;
+ * the driver validates against the wider chip limits.
  */
 bool radio_service_config_within_board_limits(const Sx1262Config* config);
+
+/**
+ * Host configuration -> chip configuration: board options stamped on, power
+ * mapped through BOARD_RADIO_FE_GAIN_DB. `requested` is left untouched.
+ */
+void radio_service_config_to_chip(const Sx1262Config* requested, Sx1262Config* chip);
 
 /* --- radio_tx.c ----------------------------------------------------------- */
 

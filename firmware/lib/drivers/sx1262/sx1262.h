@@ -35,7 +35,7 @@ struct Sx1262Bus {
     void (*reset)(void* context);
     /** Millisecond delay */
     void (*delay_ms)(void* context, uint32_t ms);
-    /** Enable the Rx path of the external RF switch, optional (may be NULL) */
+    /** Switch the board's receive path on for Rx and off for Tx, optional (may be NULL) */
     void (*set_rx_enable)(void* context, bool enable);
 };
 

@@ -2,12 +2,9 @@
  * @file radio_frontend.c
  * @brief Receive front-end: power, LNA and the band filters
  *
- * One place owns the four lines, so the radio service and the debug CLI cannot
- * fight over them: every change goes through the same state and the same apply.
- *
- * The enable and LNA lines are only high while the chip receives. The filter
- * lines are driven all the time - they select a path, not a power - so the CLI
- * can be used to sweep them while the radio is idle.
+ * One owner for the four lines, so the radio service and the debug CLI share a
+ * single state. The enable and LNA lines are high only while receiving; the
+ * filter lines always carry a code - they select a path, not a power.
  */
 #include "radio_frontend.h"
 
@@ -18,11 +15,8 @@
 
 typedef struct {
     FuriMutex* mutex;
-    /** The chip is receiving, from the driver's own Rx/Tx transitions */
     bool rx;
-    /** The front-end may be powered: the `radio frontend off` switch */
     bool enabled;
-    /** The LNA runs whenever the front-end does */
     bool lna;
     /** The filter follows the frequency rather than `manual` */
     bool auto_filter;
@@ -30,7 +24,7 @@ typedef struct {
     RadioFrontendFilter manual;
     /** The code the select lines carry now */
     RadioFrontendFilter active;
-    /** The carrier the auto filter is chosen for, 0 when nothing is configured */
+    /** The carrier the auto filter is chosen for, 0 when not configured */
     uint32_t frequency_hz;
 } RadioFrontend;
 

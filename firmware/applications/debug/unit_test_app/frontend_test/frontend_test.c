@@ -1,10 +1,6 @@
 /**
  * @file frontend_test.c
  * @brief Which band filter a carrier picks, and the codes the select lines take
- *
- * The pins themselves are not exercised here: the choice is a pure function of
- * the frequency and the band edges in board_config.h, and that is what these
- * tests pin down.
  */
 #include "../test_assert.h"
 

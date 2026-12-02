@@ -7,7 +7,7 @@
 # article flipctl builds for its own apps, and it answers the libc question by itself,
 # since the cross image is Debian's and the device is Debian.
 #
-#   ./scripts/build.sh              # target/appimage/pttradio-app-aarch64.fap.AppImage
+#   ./scripts/build.sh              # target/appimage/pttradio-aarch64.fap.AppImage
 #   ./scripts/build.sh --install    # ... and put it in the device's ~/Apps
 #
 # What a host needs is docker and nothing else: no aarch64 toolchain, no zig.

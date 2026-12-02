@@ -1,10 +1,9 @@
 /**
  * @file radio_cli_frontend.c
- * @brief `radio frontend` command: receive front-end, LNA and filter debugging
+ * @brief `radio frontend` command: front-end, LNA and filter debugging
  *
- * Debug only - none of this is on the RPC protocol. The radio service drives the
- * same state when it receives, so a manual change here is visible immediately and
- * survives until the next thing the service does with the line.
+ * CLI only, deliberately not on the RPC protocol. It drives the same state the
+ * radio service does, so a manual change is visible immediately.
  */
 #include "radio_cli_i.h"
 #include "radio_frontend.h"

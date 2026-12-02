@@ -569,7 +569,7 @@ MU_TEST(test_start_tx) {
     ASSERT_EQ_INT(data[0], 0x00);
     ASSERT_EQ_MEM(&data[1], payload, 3);
 
-    /* the RF switch is not in the Rx path during Tx */
+    /* the receive path is off during Tx */
     ASSERT_TRUE(!mock.rx_enable);
 
     /* Tx with 1000 ms timeout = 64000 ticks */
@@ -622,7 +622,7 @@ MU_TEST(test_start_rx) {
     ASSERT_EQ_INT(data[1], 0xFF);
     ASSERT_EQ_INT(data[2], 0xFF);
 
-    /* the RF switch is routed to the Rx path */
+    /* the receive path is on */
     ASSERT_TRUE(mock.rx_enable);
 
     mock_clear(&mock);
@@ -844,7 +844,7 @@ MU_TEST(test_tx_power_and_test_modes) {
     mock_find_command(&mock, SX1262_CMD_SET_TX_PARAMS, &data);
     ASSERT_EQ_INT(data[0], 0x16);
 
-    /* RF test modes are single commands, the Rx switch stays detached */
+    /* RF test modes are single commands, the receive path stays off */
     mock_clear(&mock);
     ASSERT_EQ_INT(sx1262_set_tx_continuous_wave(radio), Sx1262StatusOk);
     len = mock_find_command(&mock, SX1262_CMD_SET_TX_CONTINUOUS_WAVE, &data);

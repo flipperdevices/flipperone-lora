@@ -22,6 +22,10 @@ pip install protobuf pyserial
 The RPC serial port is autodetected by the USB interface string
 ("Radio Modem RPC"); use `--port /dev/ttyACM0` to select it manually.
 
+The sniffer prints the transmit window the device reports (`DeviceInfo`) and
+refuses a frequency or power outside it. A firmware that reports no window is
+left unchecked.
+
 Run `./sniffer.py --help` for the full parameter list. Frequencies and
 bandwidths accept plain numbers in Hz or a `k`/`M`/`G` suffix.
 

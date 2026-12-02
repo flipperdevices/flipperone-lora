@@ -131,7 +131,7 @@ PTTRADIO_RENDER=1 cargo test  # plus PNGs in target/render
 Bundling and installing is one script:
 
 ```sh
-./scripts/build.sh                  # target/appimage/pttradio-app-aarch64.fap.AppImage
+./scripts/build.sh                  # target/appimage/pttradio-aarch64.fap.AppImage
 ./scripts/build.sh --install        # ... and put it in the device's ~/Apps
 ```
 
@@ -169,14 +169,17 @@ needs, and the bundle - and the bundling itself is the framework's own:
 ```sh
 git submodule update --init --recursive
 
-./scripts/build.sh              # target/appimage/pttradio-app-aarch64.fap.AppImage
+./scripts/build.sh              # target/appimage/pttradio-aarch64.fap.AppImage
 ./scripts/build.sh --install    # ... and put it in the device's ~/Apps
 ```
 
-The host needs the aarch64 cross toolchain (`aarch64-linux-gnu-gcc`, and the Rust target
-`rustup target add aarch64-unknown-linux-gnu`), plus `cmake`, `ninja` and `python3`. No
-docker: `tools/appimage/build.sh` upstream would run its steps in containers, but nothing
-here is architecture-specific, so the script takes the same steps directly.
+The host needs docker and nothing else: the cross build and the packing run in the
+framework's own images (`ci/cross.Dockerfile` and `ci/bundle.Dockerfile`), and this app's
+`ci/cross.Dockerfile` adds protoc and cmake on top of the cross image for the protobuf
+build script and Codec2. No aarch64 toolchain or Rust target on the host.
+
+A bundle copied into a running flipctl's `~/Apps` appears in `/apps.json` at once but not in
+the list its launch endpoint uses until it rescans, so restart `flipctl` after `--install`.
 
 `scripts/build.sh` follows the framework's layout on purpose: `apps/pttradio` is the app,
 its `app.toml` is the manifest, and the bundle is staged by the framework's
@@ -195,10 +198,11 @@ cargo build --release -p pttradio-tui
 
 ## The framework
 
-`vendor/flipctl-slint` is a submodule of `flipperdevices/flipctl-slint`, pinned to the
-`nm/portrait_ui` branch: the portrait page, the renderer's quarter turn and the narrow-page
-widgets this app draws with are that branch's. The submodule's commit is the version this
-app is built and tested against - bump it deliberately, and run the tests after.
+`vendor/flipctl-slint` is a submodule of `flipperdevices/flipctl-slint`, pinned to `dev`:
+the portrait page, the renderer's quarter turn and the narrow-page widgets this app draws
+with were merged there from the `nm/portrait_ui` branch. The submodule's commit is the
+version this app is built and tested against - bump it deliberately, and run the tests
+after.
 
 ## Codecs
 
@@ -242,9 +246,10 @@ python3 scripts/tui_hw_check.py --port /dev/ttyACM0 --audio null
 python3 scripts/tui_rx_check.py --rx-port /dev/ttyACM2 --tx-port /dev/ttyACM0 --mode high
 ```
 
-Both boards report the same VID:PID and the same product string, so `discover_ports` tells
-them apart by `ID_PATH` (interface 0 is RPC, interface 2 is CLI) rather than by `ttyACM*`
-enumeration order.
+Both boards report the same VID:PID and the same product string, so `discover_ports` reads
+the USB interface name (`Radio Modem RPC` / `Radio Modem CLI`) from sysfs rather than
+trusting `ttyACM*` enumeration order. With two boards attached, pass the port explicitly
+(`--port`, `--rx-port`/`--tx-port`): discovery takes the first match.
 
 The `radiomodem` crate compiles the shared `protobuf/radio_modem.proto` in its build
 script, so there is one copy of the schema for the firmware, the Python client and the
@@ -263,7 +268,7 @@ pixels, and the RPC transport against a fake device on a pty.
 
 ## What was verified on a real Flipper One
 
-Debian 13 on the RK3588, reached over its USB network link:
+Debian 13 on the RK3576, reached over its USB network link:
 
 * cross-compiled `pttradio-tui` and `pttradio-app` both run there;
 * `cargo test --workspace` passes **on the device**;
@@ -273,8 +278,7 @@ Debian 13 on the RK3588, reached over its USB network link:
   450 mode was built there;
 * the panel app launches from the Apps menu and draws both pages.
 
-Not verified there: receiving, because the board has a single modem attached and no
-microphone (`arecord -l` lists no capture device, only HDMI playback), so the
+Not verified there: receiving, because that board had a single modem attached, so the
 decode-and-record path was only exercised on the two-board host setup.
 
 On the two-board setup: five modes in both directions with zero packet loss; receiving in

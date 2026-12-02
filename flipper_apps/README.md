@@ -8,7 +8,7 @@ described in `protobuf/radio_modem.proto`.
 
 `common/radiomodem/` is a small shared Python package:
 
-- `framing.py` - stream framing (COBS + CRC-16/CCITT-FALSE), mirrors `lib/framing`
+- `framing.py` - stream framing (COBS + CRC-16/CCITT-FALSE), mirrors `firmware/lib/framing`
 - `transport.py` - serial transport with port autodetection
 - `client.py` - `RadioModemClient`, request/response RPC with async events
 - `generated/radio_modem_pb2.py` - generated protobuf bindings
@@ -34,5 +34,5 @@ pip install protobuf pyserial            # radio_sniffer, and the RPC test suite
 ```sh
 python -m pytest ../firmware/tests/python      # RPC framing + client (fake device on a pty)
 cd ptt_radio && cargo test --workspace         # the Rust crates, no hardware needed
-cd ptt_radio/crates/pttradio-app && cargo test  # the panel app, headlessly
+cd ptt_radio/apps/pttradio && cargo test        # the panel app, headlessly
 ```

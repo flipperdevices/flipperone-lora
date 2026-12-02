@@ -30,6 +30,16 @@ bool radio_service_config_within_board_limits(const Sx1262Config* config) {
     return true;
 }
 
+void radio_service_config_to_chip(const Sx1262Config* requested, Sx1262Config* chip) {
+    furi_check(requested);
+    furi_check(chip);
+
+    *chip = *requested;
+    radio_service_apply_board_config(chip);
+    /* the host asks at the antenna, the chip gets requested - gain */
+    chip->tx_power = (int8_t)((int)requested->tx_power - BOARD_RADIO_FE_GAIN_DB);
+}
+
 void radio_service_get_default_config(Sx1262Config* config, Sx1262Modulation modulation) {
     furi_check(config);
 

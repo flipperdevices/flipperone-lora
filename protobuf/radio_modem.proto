@@ -130,13 +130,14 @@ message FhssConfig {
 
 // Full SX1262 radio configuration. Applied atomically.
 // Fixed by the board design and therefore not part of the protocol:
-// TCXO voltage/delay, regulator mode, DIO2 RF switch control, the PA
-// configuration (duty cycle / HP max) and the fallback mode. They live in
-// `targets/<target>/config/board_config.h`.
+// TCXO voltage/delay, regulator mode, DIO2 TX enable, the PA configuration
+// (duty cycle / HP max) and the fallback mode. They live in
+// `targets/<target>/config/board_config.h`; the transmit window and the
+// front-end gain are reported in DeviceInfo.
 message RadioConfig {
     Modulation modulation = 1;
-    uint32 frequency = 2; // Hz
-    sint32 tx_power = 3; // dBm, -9..22, PA configuration is fixed by the board
+    uint32 frequency = 2; // Hz, inside the DeviceInfo window
+    sint32 tx_power = 3; // dBm at the antenna, inside the DeviceInfo window
     PaRamp tx_ramp = 4;
     bool rx_boosted_gain = 12;
     uint32 preamble_length = 13; // symbols (LoRa) or bits (GFSK)

@@ -24,7 +24,7 @@
 /** Regulator mode: true = LDO, false = DC-DC (requires the DC-DC inductor) */
 #define BOARD_SX1262_USE_LDO (false)
 
-/** DIO2 drives the TX enable of the RF switch */
+/** DIO2 drives the TX enable */
 #define BOARD_SX1262_DIO2_RF_SWITCH (true)
 
 /* ---------------------------------------------------------------- */
@@ -49,34 +49,31 @@
 /* ---------------------------------------------------------------- */
 
 /**
- * Carrier frequency range the board is built for, in Hz: the antenna, the RF
- * switch and the matching network, not the chip's own 150..960 MHz.
- *
- * The radio service refuses a configuration outside this range, and a host
- * reads it from DeviceInfo instead of choosing a range of its own.
+ * Carrier range the board is built for, Hz - the antenna and matching, not the
+ * chip's own 150..960 MHz. Outside it a configuration is refused.
  */
 #define BOARD_RADIO_FREQ_MIN_HZ (150000000UL)
 #define BOARD_RADIO_FREQ_MAX_HZ (960000000UL)
 
-/**
- * Transmit power range in dBm: what the PA of this board is configured for
- * (BOARD_SX1262_PA_DUTY_CYCLE / HP_MAX above). Same rule as the frequency:
- * outside it the firmware answers STATUS_INVALID_PARAMETER.
- */
+/** Transmit power the PA above is configured for, dBm; outside it a configuration is refused */
 #define BOARD_RADIO_POWER_MIN_DBM (-9)
 #define BOARD_RADIO_POWER_MAX_DBM (22)
+
+/**
+ * Front-end gain between the chip and the antenna, dB. The host asks for the
+ * power at the antenna, the chip is set to `requested - gain`: a positive gain
+ * means the chip transmits less.
+ */
+#define BOARD_RADIO_FE_GAIN_DB (0)
 
 /* ---------------------------------------------------------------- */
 /* Receive front-end                                                */
 /* ---------------------------------------------------------------- */
 
 /**
- * The two band filters the board carries, in Hz.
- *
- * Each covers 25 MHz for now, centred on its band; a frequency outside both
- * goes to the bypass. The select lines take the filter code as two bits
- * (BOARD_RADIO_FILTER_* below): 00 isolate, 01 915 MHz, 10 868 MHz, 11 bypass.
- * Replace the edges with the measured passbands when they are known.
+ * Band filter edges, Hz: 25 MHz each for now, centred on the band. Anything
+ * outside both takes the bypass. Select bits: 00 isolate, 01 915, 10 868,
+ * 11 bypass.
  */
 #define BOARD_RADIO_FILTER_868_MIN_HZ (855500000UL)
 #define BOARD_RADIO_FILTER_868_MAX_HZ (880500000UL)
