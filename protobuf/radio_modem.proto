@@ -174,6 +174,7 @@ message RadioStats {
     uint32 fhss_frequency = 20; // carrier of the current slot, Hz
     uint32 fhss_hops = 21; // slots served since the hop engine started
     bool fhss_locked = 22; // receiver is aligned with the transmitter
+    sint32 noise_floor_dbm = 23; // dBm, the level the receiver hears, averaged over a window; 0 until measured
 }
 
 // Received radio packet, pushed to the host as an event. Payload is as-is.

@@ -93,6 +93,7 @@ class FakeDevice:
             stats.state = pb.RADIO_STATE_RX if self.rx_active else pb.RADIO_STATE_IDLE
             stats.uptime = 999
             stats.rx_packets = 1
+            stats.noise_floor_dbm = -104
         elif which == "reset_stats":
             pass
         elif which == "register_read":
@@ -249,6 +250,8 @@ def test_stats(device_link):
     _, client = device_link
     stats = client.get_stats()
     assert stats.uptime == 999
+    # The background floor is signed: it is a dBm reading, not a magnitude.
+    assert stats.noise_floor_dbm == -104
 
 
 def test_bootloader_request(device_link):

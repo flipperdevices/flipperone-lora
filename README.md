@@ -36,6 +36,13 @@ in `lib/drivers`.
 - Radio statistics: polled on demand (`GetStats`) and pushed periodically
   as `Event.stats` (1000 ms by default, adjustable or disabled with
   `SetStatsPeriod`)
+- Channel level ("noise floor"): the modem samples RSSI-Inst while it listens
+  and reports the mean of the last 64 samples in `RadioStats` - the background on
+  a quiet channel, the carrier when a generator or a neighbour is on it. Nothing
+  is filtered out, so a busy channel measures as readily as an empty one. A new
+  configuration starts a fresh measurement. `radio noise` measures the level on
+  the spot - a 32-sample window, listening for it when nobody else is - and
+  prints it; `radio info` keeps showing the last reading
 - Frequency hopping: configurable channel grid (freq min/max, channel
   count), hop sequence seed and packets per channel, ExpressLRS-style
   sequence, both ends derive it from the seed without a sync payload
@@ -164,6 +171,7 @@ radio rx [start [ms] [single]|stop] - receive and print packets
 radio test <cw|preamble|stop>        - unmodulated carrier / infinite preamble
 radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]
                                     - frequency hopping schedule and engine state
+radio noise                         - measure the channel level (noise floor) and print it
 radio frontend [on|off|lna <on|off>|filter <auto|isolate|915|868|bypass>]
                                     - receive front-end, LNA and band filters
 radio regs read <addr> [len]        - read radio registers

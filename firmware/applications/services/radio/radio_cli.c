@@ -6,6 +6,8 @@
  * radio_cli_parse.c.
  */
 #include "radio_cli_i.h"
+/* the noise window, so the command waits for the window it announced */
+#include "radio_i.h"
 #include "radio_bus.h"
 
 #include <cli/cli_command.h>
@@ -28,6 +30,8 @@ void radio_cli_print_usage(void) {
     printf("  Continuous unmodulated carrier or infinite preamble for RF tests\r\n");
     printf("radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]\r\n");
     printf("  Frequency hopping schedule; no arguments prints it\r\n");
+    printf("radio noise\r\n");
+    printf("  Measure the channel level (noise floor) and print it\r\n");
     printf("radio frontend [on|off|lna <on|off>|filter <auto|isolate|915|868|bypass>]\r\n");
     printf("  Receive front-end, LNA and band filters; no arguments prints the state\r\n");
     printf("radio regs read <addr> [len]\r\n");
@@ -109,11 +113,58 @@ static void radio_cli_print_stats(RadioService* radio) {
         (double)stats.snr,
         stats.frequency_error,
         (unsigned long)((stats.last_rx_timestamp > 0) ? (stats.uptime_ms - stats.last_rx_timestamp) : 0));
+    if(stats.noise_floor_dbm != 0) {
+        printf("Noise floor\t: %d dBm\r\n", stats.noise_floor_dbm);
+    } else {
+        printf("Noise floor\t: not measured (run `radio noise`)\r\n");
+    }
 }
 
 /* ---------------------------------------------------------------- */
 /* Sub commands                                                     */
 /* ---------------------------------------------------------------- */
+
+/**
+ * Measure the channel level and print it.
+ *
+ * Every call measures again: one number from an hour ago says nothing about the
+ * channel now. The service listens for the window when nobody else is, and
+ * `radio info` keeps showing the last reading until this one replaces it.
+ */
+static void radio_cli_command_noise(PipeSide* pipe, RadioService* radio, FuriString* args) {
+    UNUSED(pipe);
+
+    FuriString* extra = furi_string_alloc();
+    bool has_extra = args_read_string_and_trim(args, extra);
+    furi_string_free(extra);
+    if(has_extra) {
+        printf("usage: radio noise\r\n");
+        return;
+    }
+
+    RadioStats stats;
+    radio_service_get_stats(radio, &stats);
+    if(stats.state == RadioStateTx) {
+        printf("The radio is transmitting, measure once it is done\r\n");
+        return;
+    }
+
+    Sx1262Status status = radio_service_noise_calibrate(radio);
+    if(status != Sx1262StatusOk) {
+        printf("Failed: %d\r\n", status);
+        return;
+    }
+    printf("Measuring the channel level, listening for %u ms...\r\n", RADIO_NOISE_WINDOW_MS);
+
+    /* The window, plus a margin for the sample that lands on the boundary. */
+    furi_delay_ms(RADIO_NOISE_WINDOW_MS + 600);
+    radio_service_get_stats(radio, &stats);
+    if(stats.noise_floor_dbm != 0) {
+        printf("Noise floor: %d dBm\r\n", stats.noise_floor_dbm);
+    } else {
+        printf("No reading: the radio did not listen\r\n");
+    }
+}
 
 static void radio_cli_command_info(PipeSide* pipe, RadioService* radio) {
     UNUSED(pipe);
@@ -433,6 +484,8 @@ void radio_cli(PipeSide* pipe, FuriString* args, void* context) {
             radio_cli_command_test(radio, args);
         } else if(furi_string_equal_str(subcommand, "fhss")) {
             radio_cli_command_fhss(pipe, radio, args);
+        } else if(furi_string_equal_str(subcommand, "noise")) {
+            radio_cli_command_noise(pipe, radio, args);
         } else if(furi_string_equal_str(subcommand, "frontend")) {
             radio_cli_command_frontend(pipe, radio, args);
         } else if(furi_string_equal_str(subcommand, "reset")) {

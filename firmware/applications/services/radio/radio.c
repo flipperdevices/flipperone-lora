@@ -23,6 +23,9 @@ void radio_service_publish(RadioService* instance, RadioEvent* event) {
 
 void radio_service_clear_activity(RadioService* instance) {
     radio_fhss_stop(instance);
+    /* a new configuration is a new channel: measure the floor again */
+    radio_noise_restart(&instance->noise);
+    instance->noise_probe = false;
 
     instance->rx_enabled = false;
     instance->tx_count = 0;
@@ -236,6 +239,26 @@ static Sx1262Status radio_service_command_execute(RadioService* instance, RadioC
         radio_service_cmd_get_stats(instance, command);
         break;
 
+    case RadioCommandTypeNoiseCalibrate:
+        /* The last reading stays visible until the new window replaces it */
+        radio_noise_restart(&instance->noise);
+        command->status = Sx1262StatusOk;
+        /* With nobody listening the floor would never be measured, so the probe
+         * listens for itself and puts the radio back when the window is done. */
+        if(!instance->rx_enabled && instance->state != RadioStateRx && !instance->tx_active &&
+           !instance->test_mode) {
+            instance->rx_enabled = true;
+            instance->rx_timeout_ms = 0;
+            instance->rx_single = false;
+            if(radio_service_start_rx(instance) == Sx1262StatusOk) {
+                instance->noise_probe = true;
+                instance->noise_probe_deadline_ms = furi_get_tick() + RADIO_NOISE_PROBE_MS;
+            } else {
+                instance->rx_enabled = false;
+            }
+        }
+        break;
+
     case RadioCommandTypeFhssConfigure:
         command->status = radio_fhss_configure(instance, &command->fhss);
         if(command->status == Sx1262StatusOk && (instance->rx_enabled || instance->tx_count > 0)) {
@@ -376,6 +399,7 @@ static RadioService* radio_service_alloc(void) {
     furi_check(instance->radio);
 
     radio_fhss_init(instance);
+    radio_noise_init(instance);
     furi_event_loop_subscribe_event_flag(
         instance->event_loop,
         instance->hop_flag,
@@ -577,6 +601,13 @@ Sx1262Status
     command.reg.address = address;
     command.reg.len = len;
     memcpy(command.reg.data, data, len);
+    return radio_service_request(instance, &command);
+}
+
+Sx1262Status radio_service_noise_calibrate(RadioService* instance) {
+    RadioCommand command = {
+        .type = RadioCommandTypeNoiseCalibrate,
+    };
     return radio_service_request(instance, &command);
 }
 

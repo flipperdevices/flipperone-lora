@@ -20,6 +20,17 @@
 /** hop timer tick (transmitter pacing, receiver sweep and watchdog) */
 #define RADIO_EVENT_FLAG_SLOT (1U << 2)
 
+/** Background noise floor: how many idle samples one measurement averages */
+#define RADIO_NOISE_SAMPLES   (32U)
+/** How often an idle receiver is sampled */
+#define RADIO_NOISE_PERIOD_MS (50U)
+/** How long a full window takes to collect, in milliseconds */
+#define RADIO_NOISE_WINDOW_MS (RADIO_NOISE_SAMPLES * RADIO_NOISE_PERIOD_MS)
+/** The lowest floor the average may reach */
+#define RADIO_NOISE_MIN_DBM   (-120)
+/** How long a measurement started from the CLI may listen before it gives up */
+#define RADIO_NOISE_PROBE_MS  (4000U)
+
 /** Interrupt flags that belong to a received packet.
  *
  * They are acknowledged only after the packet and its status have been read,
@@ -44,6 +55,7 @@ typedef enum {
     RadioCommandTypeTestStop,
     RadioCommandTypeFhssConfigure,
     RadioCommandTypeFhssGetConfig,
+    RadioCommandTypeNoiseCalibrate,
 } RadioCommandType;
 
 typedef struct {
@@ -86,6 +98,19 @@ typedef struct {
     uint32_t timestamp_ms;
 } RadioTxItem;
 
+/**
+ * One level measurement.
+ *
+ * The receiver is sampled while it listens; every sample counts, so the mean of
+ * a full window is whatever the channel carries - background on a quiet one, the
+ * carrier when something is transmitting on it.
+ */
+typedef struct {
+    int16_t floor_dbm; /**< the last completed average, 0 until there is one */
+    int32_t sum;
+    uint16_t count;
+} RadioNoise;
+
 struct RadioService {
     FuriEventLoop* event_loop;
     FuriMessageQueue* cmd_queue;
@@ -127,6 +152,14 @@ struct RadioService {
     uint32_t fhss_timer_period_ms;
     FuriTimer* fhss_timer;
     FuriEventFlag* hop_flag;
+
+    /* Background noise floor, see radio_noise.c */
+    RadioNoise noise;
+    FuriTimer* noise_timer;
+    FuriEventFlag* noise_flag;
+    /** A measurement put the receiver on air for itself and must put it back */
+    bool noise_probe;
+    uint32_t noise_probe_deadline_ms;
 
     RadioStats stats;
 };
@@ -217,6 +250,20 @@ void radio_fhss_packet_hop(RadioService* instance);
 
 /** The slot expired without a packet: count a miss, drop the lock when lost */
 void radio_fhss_on_rx_timeout(RadioService* instance);
+
+/* --- radio_noise.c -------------------------------------------------------- */
+
+/** Allocate the sampling timer, called once from the service allocator */
+void radio_noise_init(RadioService* instance);
+
+/** Empty the window, keeping the current floor as the filter's base */
+void radio_noise_restart(RadioNoise* noise);
+
+/**
+ * File one idle sample, returning true when it completed the window and the
+ * floor was updated. Pure, so the averaging is tested without a radio.
+ */
+bool radio_noise_add(RadioNoise* noise, int16_t dbm);
 
 #ifdef __cplusplus
 }

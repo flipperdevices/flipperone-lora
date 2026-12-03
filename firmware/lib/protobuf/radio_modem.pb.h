@@ -173,6 +173,7 @@ typedef struct _flipperone_radio_modem_RadioStats {
     uint32_t fhss_frequency; /* carrier of the current slot, Hz */
     uint32_t fhss_hops; /* slots served since the hop engine started */
     bool fhss_locked; /* receiver is aligned with the transmitter */
+    int32_t noise_floor_dbm; /* dBm, the level the receiver hears, averaged over a window; 0 until measured */
 } flipperone_radio_modem_RadioStats;
 
 typedef PB_BYTES_ARRAY_T(255) flipperone_radio_modem_RxPacket_data_t;
@@ -456,7 +457,7 @@ extern "C" {
 #define flipperone_radio_modem_FskConfig_init_default {0, 0, 0, _flipperone_radio_modem_FskShaping_MIN, _flipperone_radio_modem_FskPreambleDetect_MIN, {0, {0}}, _flipperone_radio_modem_FskCrcType_MIN, 0, 0, 0, 0}
 #define flipperone_radio_modem_FhssConfig_init_default {0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_RadioConfig_init_default {_flipperone_radio_modem_Modulation_MIN, 0, 0, _flipperone_radio_modem_PaRamp_MIN, 0, 0, 0, 0, 0, {flipperone_radio_modem_LoraConfig_init_default}, false, flipperone_radio_modem_FhssConfig_init_default}
-#define flipperone_radio_modem_RadioStats_init_default {_flipperone_radio_modem_RadioState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define flipperone_radio_modem_RadioStats_init_default {_flipperone_radio_modem_RadioState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_RxPacket_init_default {{0, {0}}, 0, 0, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_TxDone_init_default {0, 0, 0, _flipperone_radio_modem_Status_MIN, 0}
 #define flipperone_radio_modem_PingRequest_init_default {{0, {0}}}
@@ -488,7 +489,7 @@ extern "C" {
 #define flipperone_radio_modem_FskConfig_init_zero {0, 0, 0, _flipperone_radio_modem_FskShaping_MIN, _flipperone_radio_modem_FskPreambleDetect_MIN, {0, {0}}, _flipperone_radio_modem_FskCrcType_MIN, 0, 0, 0, 0}
 #define flipperone_radio_modem_FhssConfig_init_zero {0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_RadioConfig_init_zero {_flipperone_radio_modem_Modulation_MIN, 0, 0, _flipperone_radio_modem_PaRamp_MIN, 0, 0, 0, 0, 0, {flipperone_radio_modem_LoraConfig_init_zero}, false, flipperone_radio_modem_FhssConfig_init_zero}
-#define flipperone_radio_modem_RadioStats_init_zero {_flipperone_radio_modem_RadioState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+#define flipperone_radio_modem_RadioStats_init_zero {_flipperone_radio_modem_RadioState_MIN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_RxPacket_init_zero {{0, {0}}, 0, 0, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_TxDone_init_zero  {0, 0, 0, _flipperone_radio_modem_Status_MIN, 0}
 #define flipperone_radio_modem_PingRequest_init_zero {{0, {0}}}
@@ -577,6 +578,7 @@ extern "C" {
 #define flipperone_radio_modem_RadioStats_fhss_frequency_tag 20
 #define flipperone_radio_modem_RadioStats_fhss_hops_tag 21
 #define flipperone_radio_modem_RadioStats_fhss_locked_tag 22
+#define flipperone_radio_modem_RadioStats_noise_floor_dbm_tag 23
 #define flipperone_radio_modem_RxPacket_data_tag 1
 #define flipperone_radio_modem_RxPacket_rssi_tag 2
 #define flipperone_radio_modem_RxPacket_snr_tag  3
@@ -732,7 +734,8 @@ X(a, STATIC,   SINGULAR, UINT32,   fhss_index,       18) \
 X(a, STATIC,   SINGULAR, UINT32,   fhss_channel,     19) \
 X(a, STATIC,   SINGULAR, UINT32,   fhss_frequency,   20) \
 X(a, STATIC,   SINGULAR, UINT32,   fhss_hops,        21) \
-X(a, STATIC,   SINGULAR, BOOL,     fhss_locked,      22)
+X(a, STATIC,   SINGULAR, BOOL,     fhss_locked,      22) \
+X(a, STATIC,   SINGULAR, SINT32,   noise_floor_dbm,  23)
 #define flipperone_radio_modem_RadioStats_CALLBACK NULL
 #define flipperone_radio_modem_RadioStats_DEFAULT NULL
 
@@ -1040,7 +1043,7 @@ extern const pb_msgdesc_t flipperone_radio_modem_Frame_msg;
 #define flipperone_radio_modem_PingResponse_size 258
 #define flipperone_radio_modem_RadioConfigResponse_size 126
 #define flipperone_radio_modem_RadioConfig_size  124
-#define flipperone_radio_modem_RadioStats_size   129
+#define flipperone_radio_modem_RadioStats_size   136
 #define flipperone_radio_modem_RegisterReadRequest_size 12
 #define flipperone_radio_modem_RegisterReadResponse_size 259
 #define flipperone_radio_modem_RegisterWriteRequest_size 265

@@ -24,6 +24,7 @@ extern "C" {
 #include "pb_test/pb_test.h"
 #include "radio_limits_test/radio_limits_test.h"
 #include "frontend_test/frontend_test.h"
+#include "radio_noise_test/radio_noise_test.h"
 #undef TEST_FUNCTION_DECLS
 
 typedef int (*TestCallback)(void);
@@ -38,6 +39,7 @@ static TestCallback unit_test_callbacks[] = {
 #include "pb_test/pb_test.h"
 #include "radio_limits_test/radio_limits_test.h"
 #include "frontend_test/frontend_test.h"
+#include "radio_noise_test/radio_noise_test.h"
 #undef TEST_FUNCTION_REFS
 };
 

@@ -170,6 +170,7 @@ void rpc_stats_to_proto(const RadioStats* src, flipperone_radio_modem_RadioStats
     dst->rssi = src->rssi;
     dst->snr = src->snr;
     dst->frequency_error = src->frequency_error;
+    dst->noise_floor_dbm = src->noise_floor_dbm;
     dst->last_rx_timestamp = src->last_rx_timestamp;
 
     dst->fhss_index = src->fhss_index;

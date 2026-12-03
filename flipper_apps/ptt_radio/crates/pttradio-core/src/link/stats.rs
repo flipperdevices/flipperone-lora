@@ -86,6 +86,8 @@ pub struct LinkStats {
     pub rx_header_errors: u32,
     pub rssi: f32,
     pub snr: f32,
+    /// Background noise the modem measured while idling, dBm; 0 until it has one.
+    pub noise_floor_dbm: i32,
     pub freq_error_hz: i32,
     pub jitter_ms: f64,
     pub underruns: u32,
@@ -185,6 +187,7 @@ impl Link {
             rx_header_errors: fw.rx_header_errors,
             rssi: fw.rssi,
             snr: fw.snr,
+            noise_floor_dbm: fw.noise_floor_dbm,
             freq_error_hz: fw.frequency_error,
             jitter_ms: jitter,
             underruns: shared.underruns.load(Ordering::SeqCst),

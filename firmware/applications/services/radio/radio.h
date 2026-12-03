@@ -71,6 +71,7 @@ typedef struct {
     float rssi;
     float snr;
     int32_t frequency_error;
+    int16_t noise_floor_dbm; /**< dBm, background averaged while idling; 0 until measured */
     uint32_t last_rx_timestamp;
     /* FHSS engine snapshot, all zero when hopping is off */
     uint16_t fhss_index; /**< position in the hop sequence */
@@ -149,6 +150,12 @@ Sx1262Status radio_service_register_write(RadioService* instance, uint16_t addre
 
 /** Get radio counters */
 void radio_service_get_stats(RadioService* instance, RadioStats* stats);
+
+/**
+ * Start a fresh noise-floor measurement. The current floor stays in place as
+ * the filter's base until the new window is complete.
+ */
+Sx1262Status radio_service_noise_calibrate(RadioService* instance);
 
 /**
  * Apply the FHSS configuration: validates it, rebuilds the hop sequence and
