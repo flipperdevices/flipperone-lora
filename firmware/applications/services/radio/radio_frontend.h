@@ -1,6 +1,6 @@
 /**
  * @file radio_frontend.h
- * @brief Receive front-end: power, LNA and the band filters
+ * @brief Radio front-end: power, LNA and the band filters
  */
 #pragma once
 
@@ -22,11 +22,27 @@ typedef enum {
     RadioFrontendFilterBypass = 0x03, /**< 11, no filter */
 } RadioFrontendFilter;
 
+/**
+ * How a line is driven: by the radio's own path, or forced.
+ *
+ * Auto is the default: the front-end is powered while the radio transmits or
+ * receives, the LNA only while it receives. On and Off override that for
+ * debugging and stay until auto is asked for again.
+ */
+typedef enum {
+    RadioFrontendModeAuto,
+    RadioFrontendModeOn,
+    RadioFrontendModeOff,
+} RadioFrontendMode;
+
 /** What the front-end is set to, for `radio frontend` to print */
 typedef struct {
     bool rx; /**< the chip is receiving right now */
-    bool enabled; /**< the front-end may be powered */
-    bool lna; /**< the LNA is on whenever the front-end is */
+    bool tx; /**< the chip is transmitting right now */
+    RadioFrontendMode fe_mode; /**< how the power line (io6) is driven */
+    RadioFrontendMode lna_mode; /**< how the LNA line (io7) is driven */
+    bool fe_pin; /**< what the power line is at now */
+    bool lna_pin; /**< what the LNA line is at now */
     bool auto_filter; /**< the filter follows the frequency */
     RadioFrontendFilter active; /**< the code on the select lines now */
     uint32_t frequency_hz; /**< the carrier the auto filter is chosen for */
@@ -37,11 +53,18 @@ void radio_frontend_init(void);
 /** The chip entered or left reception */
 void radio_frontend_set_rx(bool receiving);
 
+/** The chip started or finished a transmission */
+void radio_frontend_set_tx(bool transmitting);
+
+/** How the power line is driven: auto (the path), always on, always off */
+void radio_frontend_set_fe_mode(RadioFrontendMode mode);
+
+/** How the LNA line is driven: auto (receive only), always on, always off */
+void radio_frontend_set_lna_mode(RadioFrontendMode mode);
+
 /** The carrier changed; moves the filter when it is in auto */
 void radio_frontend_set_frequency(uint32_t frequency_hz);
 
-void radio_frontend_set_enabled(bool enabled);
-void radio_frontend_set_lna(bool lna);
 void radio_frontend_set_auto_filter(bool automatic);
 
 /** Pick a filter by hand; this leaves auto */
@@ -57,6 +80,9 @@ RadioFrontendFilter radio_frontend_filter_for_frequency(uint32_t frequency_hz);
 
 /** "isolate", "915", "868", "bypass" */
 const char* radio_frontend_filter_name(RadioFrontendFilter filter);
+
+/** "auto", "on", "off" */
+const char* radio_frontend_mode_name(RadioFrontendMode mode);
 
 #ifdef __cplusplus
 }

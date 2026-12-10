@@ -34,6 +34,8 @@ void radio_service_clear_activity(RadioService* instance) {
     instance->tx_active = false;
     instance->test_mode = false;
     instance->state = RadioStateIdle;
+    radio_frontend_set_tx(false);
+    radio_frontend_set_rx(false);
 }
 
 /* ---------------------------------------------------------------- */
@@ -139,12 +141,15 @@ static void radio_service_cmd_sleep(RadioService* instance, RadioCommand* comman
 static void radio_service_cmd_test_start(RadioService* instance, RadioCommand* command) {
     radio_service_clear_activity(instance);
 
+    /* A test transmission goes out through the front-end like any other */
+    radio_frontend_set_tx(true);
     command->status = command->test.preamble ? sx1262_set_tx_infinite_preamble(instance->radio) :
                                                sx1262_set_tx_continuous_wave(instance->radio);
     if(command->status == Sx1262StatusOk) {
         instance->test_mode = true;
         instance->state = RadioStateTx;
     } else {
+        radio_frontend_set_tx(false);
         FURI_LOG_E(RADIO_TAG, "Test transmission start failed: %d", command->status);
         instance->state = RadioStateIdle;
     }
@@ -153,6 +158,7 @@ static void radio_service_cmd_test_start(RadioService* instance, RadioCommand* c
 static void radio_service_cmd_test_stop(RadioService* instance, RadioCommand* command) {
     instance->test_mode = false;
     instance->state = RadioStateIdle;
+    radio_frontend_set_tx(false);
     command->status = sx1262_standby(instance->radio);
 }
 

@@ -70,8 +70,10 @@ line for the front-end, an LNA, and two band filters behind two select lines.
 The filter select lines carry a two-bit code: `00` isolate, `01` 915 MHz,
 `10` 868 MHz, `11` bypass. The code follows the carrier frequency - each filter
 covers a band from `board_config.h` (25 MHz wide for now) and anything outside
-both bands takes the bypass - and the front-end and LNA are on while the chip
-receives, off while it transmits.
+both bands takes the bypass. The front-end carries both directions: its power
+line is high while the chip transmits or receives, and the LNA, being a receive
+amplifier, is high only while it receives. `radio frontend` can drive both lines
+by hand (`on`, `off`) or leave them to that path (`auto`, the default).
 
 The transmit power a host asks for is the power at the antenna:
 `BOARD_RADIO_FE_GAIN_DB` in `board_config.h` says what the front-end between the
@@ -172,7 +174,7 @@ radio test <cw|preamble|stop>        - unmodulated carrier / infinite preamble
 radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]
                                     - frequency hopping schedule and engine state
 radio noise                         - measure the channel level (noise floor) and print it
-radio frontend [on|off|lna <on|off>|filter <auto|isolate|915|868|bypass>]
+radio frontend [on|off|auto|lna <on|off|auto>|filter <auto|isolate|915|868|bypass>]
                                     - receive front-end, LNA and band filters
 radio regs read <addr> [len]        - read radio registers
 radio regs write <addr> <hex>       - write radio registers

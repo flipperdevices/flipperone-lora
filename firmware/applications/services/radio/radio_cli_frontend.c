@@ -29,28 +29,47 @@ static const char* radio_cli_frontend_bits(RadioFrontendFilter filter) {
     return "??";
 }
 
+/** Where the radio is: what auto follows */
+static const char* radio_cli_frontend_path(const RadioFrontendState* state) {
+    if(state->tx) {
+        return "transmitting";
+    }
+    if(state->rx) {
+        return "receiving";
+    }
+    return "idle";
+}
+
 /** One line, printed after every change */
 static void radio_cli_frontend_line(void) {
     RadioFrontendState state;
     radio_frontend_get_state(&state);
     printf(
-        "frontend %s, lna %s, filter %s%s (%s), %lu Hz, %s\r\n",
-        state.enabled ? "on" : "off",
-        state.lna ? "on" : "off",
+        "frontend %s (io6 %s), lna %s (io7 %s), filter %s%s (%s), %lu Hz, %s\r\n",
+        radio_frontend_mode_name(state.fe_mode),
+        state.fe_pin ? "high" : "low",
+        radio_frontend_mode_name(state.lna_mode),
+        state.lna_pin ? "high" : "low",
         state.auto_filter ? "auto -> " : "manual -> ",
         radio_frontend_filter_name(state.active),
         radio_cli_frontend_bits(state.active),
         (unsigned long)state.frequency_hz,
-        state.rx ? "receiving" : "idle");
+        radio_cli_frontend_path(&state));
 }
 
 static void radio_cli_frontend_print_state(void) {
     RadioFrontendState state;
     radio_frontend_get_state(&state);
 
-    printf("Receive front-end:\r\n");
-    printf("\tfrontend\t: %s (io6, high while receiving)\r\n", state.enabled ? "on" : "off");
-    printf("\tlna\t\t: %s (io7, high while receiving)\r\n", state.lna ? "on" : "off");
+    printf("Radio front-end:\r\n");
+    printf(
+        "\tfrontend\t: %s, io6 %s (auto: high while the radio transmits or receives)\r\n",
+        radio_frontend_mode_name(state.fe_mode),
+        state.fe_pin ? "high" : "low");
+    printf(
+        "\tlna\t\t: %s, io7 %s (auto: high while receiving)\r\n",
+        radio_frontend_mode_name(state.lna_mode),
+        state.lna_pin ? "high" : "low");
     printf(
         "\tfilter\t\t: %s -> %s (%s)\r\n",
         state.auto_filter ? "auto" : "manual",
@@ -65,7 +84,7 @@ static void radio_cli_frontend_print_state(void) {
         (unsigned long)BOARD_RADIO_FILTER_915_MIN_HZ,
         (unsigned long)BOARD_RADIO_FILTER_915_MAX_HZ);
     printf("\tfrequency\t: %lu Hz\r\n", (unsigned long)state.frequency_hz);
-    printf("\treceiving\t: %s\r\n", state.rx ? "yes" : "no");
+    printf("\tradio\t\t: %s\r\n", radio_cli_frontend_path(&state));
     /* the lines as the pads read them, not the state the service thinks it set */
     printf(
         "\tpins\t\t: fe=%u lna=%u filter=%u%u (io6, io7, io9, io8)\r\n",
@@ -80,27 +99,58 @@ static void radio_cli_frontend_usage(void) {
     printf("Usage:\r\n");
     printf("radio frontend\r\n");
     printf("  Print the front-end state, the filter bands and the carrier\r\n");
-    printf("radio frontend on | off\r\n");
-    printf("  Allow or forbid powering the receive front-end (io6)\r\n");
-    printf("radio frontend lna on | off\r\n");
-    printf("  The LNA, on whenever the front-end is (io7)\r\n");
+    printf("radio frontend on | off | auto\r\n");
+    printf("  Drive the front-end power (io6): always on, always off, or by the radio's path\r\n");
+    printf("radio frontend lna on | off | auto\r\n");
+    printf("  Drive the LNA (io7): always on, always off, or only while receiving\r\n");
     printf("radio frontend filter auto | isolate | 915 | 868 | bypass\r\n");
     printf("  Pick the filter by hand, or let the carrier pick it (io8, io9)\r\n");
 }
 
-/** `radio frontend lna <on|off>` */
+/** "auto", "on" or "off" */
+static bool radio_cli_frontend_mode(const FuriString* value, RadioFrontendMode* mode) {
+    if(furi_string_equal_str(value, "auto")) {
+        *mode = RadioFrontendModeAuto;
+    } else if(furi_string_equal_str(value, "on")) {
+        *mode = RadioFrontendModeOn;
+    } else if(furi_string_equal_str(value, "off")) {
+        *mode = RadioFrontendModeOff;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/** `radio frontend <on|off|auto>`: the power line */
+static void radio_cli_frontend_fe(FuriString* args, const char* first) {
+    FuriString* value = furi_string_alloc();
+    RadioFrontendMode mode;
+    bool ok;
+    if(first != NULL) {
+        furi_string_set_str(value, first);
+        ok = true;
+    } else {
+        ok = args_read_string_and_trim(args, value);
+    }
+
+    if(!ok || !radio_cli_frontend_mode(value, &mode)) {
+        printf("frontend needs on, off or auto\r\n");
+    } else {
+        radio_frontend_set_fe_mode(mode);
+        radio_cli_frontend_line();
+    }
+    furi_string_free(value);
+}
+
+/** `radio frontend lna <on|off|auto>`: the receive amplifier */
 static void radio_cli_frontend_lna(FuriString* args) {
     FuriString* value = furi_string_alloc();
-    if(!args_read_string_and_trim(args, value)) {
-        printf("lna needs on or off\r\n");
-    } else if(furi_string_equal_str(value, "on")) {
-        radio_frontend_set_lna(true);
-        radio_cli_frontend_line();
-    } else if(furi_string_equal_str(value, "off")) {
-        radio_frontend_set_lna(false);
-        radio_cli_frontend_line();
+    RadioFrontendMode mode;
+    if(!args_read_string_and_trim(args, value) || !radio_cli_frontend_mode(value, &mode)) {
+        printf("lna needs on, off or auto\r\n");
     } else {
-        printf("lna needs on or off\r\n");
+        radio_frontend_set_lna_mode(mode);
+        radio_cli_frontend_line();
     }
     furi_string_free(value);
 }
@@ -152,12 +202,8 @@ void radio_cli_command_frontend(PipeSide* pipe, RadioService* radio, FuriString*
     }
 
     const char* command = furi_string_get_cstr(word);
-    if(strcmp(command, "on") == 0) {
-        radio_frontend_set_enabled(true);
-        radio_cli_frontend_line();
-    } else if(strcmp(command, "off") == 0) {
-        radio_frontend_set_enabled(false);
-        radio_cli_frontend_line();
+    if(strcmp(command, "on") == 0 || strcmp(command, "off") == 0 || strcmp(command, "auto") == 0) {
+        radio_cli_frontend_fe(args, command);
     } else if(strcmp(command, "lna") == 0) {
         radio_cli_frontend_lna(args);
     } else if(strcmp(command, "filter") == 0) {

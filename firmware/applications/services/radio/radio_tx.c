@@ -95,6 +95,9 @@ bool radio_service_tx_start_front(RadioService* instance) {
     }
 
     item->timestamp_ms = furi_get_tick();
+    /* The front-end carries the transmit path too: power it before the driver
+     * drops the receive flag, or it would blink off for the length of the call */
+    radio_frontend_set_tx(true);
     Sx1262Status status = sx1262_start_tx(instance->radio, item->data, item->len, item->timeout_ms);
     if(status == Sx1262StatusOk) {
         instance->tx_active = true;
@@ -103,6 +106,7 @@ bool radio_service_tx_start_front(RadioService* instance) {
     }
 
     FURI_LOG_E(RADIO_TAG, "Tx start failed: %d", status);
+    radio_frontend_set_tx(false);
     instance->stats.tx_errors++;
 
     uint32_t tx_id = item->tx_id;
@@ -112,6 +116,8 @@ bool radio_service_tx_start_front(RadioService* instance) {
 }
 
 void radio_service_tx_done(RadioService* instance) {
+    radio_frontend_set_tx(false);
+
     RadioTxItem* item = radio_service_tx_queue_front(instance);
     uint32_t tx_id = (item != NULL) ? item->tx_id : 0;
     uint32_t airtime_us = radio_service_tx_airtime_us(item);
@@ -148,6 +154,8 @@ static void radio_service_rx_timeout(RadioService* instance) {
     instance->stats.rx_timeouts++;
     instance->rx_enabled = false;
     instance->state = RadioStateIdle;
+    /* the chip left Rx on its own: put it in standby so the front-end follows */
+    sx1262_standby(instance->radio);
 }
 
 void radio_service_radio_timeout(RadioService* instance) {
@@ -155,6 +163,8 @@ void radio_service_radio_timeout(RadioService* instance) {
         radio_service_rx_timeout(instance);
         return;
     }
+
+    radio_frontend_set_tx(false);
 
     RadioTxItem* item = radio_service_tx_queue_front(instance);
     uint32_t tx_id = (item != NULL) ? item->tx_id : 0;
