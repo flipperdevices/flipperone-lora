@@ -21,6 +21,21 @@ void radio_service_publish(RadioService* instance, RadioEvent* event) {
     furi_pubsub_publish(instance->pubsub, event);
 }
 
+void radio_service_set_state(RadioService* instance, RadioState state) {
+    if(instance->state == state) {
+        return;
+    }
+
+    instance->state = state;
+
+    RadioEvent event = {
+        .type = RadioEventStateChanged,
+        .timestamp_ms = furi_get_tick(),
+        .state = state,
+    };
+    radio_service_publish(instance, &event);
+}
+
 void radio_service_clear_activity(RadioService* instance) {
     radio_fhss_stop(instance);
     /* a new configuration is a new channel: measure the floor again */
@@ -33,7 +48,7 @@ void radio_service_clear_activity(RadioService* instance) {
     instance->tx_tail = 0;
     instance->tx_active = false;
     instance->test_mode = false;
-    instance->state = RadioStateIdle;
+    radio_service_set_state(instance, RadioStateIdle);
     radio_frontend_set_tx(false);
     radio_frontend_set_rx(false);
 }
@@ -101,7 +116,7 @@ static void radio_service_cmd_rx_start(RadioService* instance, RadioCommand* com
         instance->rx_timeout_ms = 0;
         instance->rx_single = false;
         radio_fhss_start(instance);
-        instance->state = RadioStateRx;
+        radio_service_set_state(instance, RadioStateRx);
         return;
     }
 
@@ -116,7 +131,7 @@ static void radio_service_cmd_rx_stop(RadioService* instance, RadioCommand* comm
 
     if(instance->state == RadioStateRx) {
         command->status = sx1262_standby(instance->radio);
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
     } else {
         command->status = Sx1262StatusOk;
     }
@@ -147,17 +162,17 @@ static void radio_service_cmd_test_start(RadioService* instance, RadioCommand* c
                                                sx1262_set_tx_continuous_wave(instance->radio);
     if(command->status == Sx1262StatusOk) {
         instance->test_mode = true;
-        instance->state = RadioStateTx;
+        radio_service_set_state(instance, RadioStateTx);
     } else {
         radio_frontend_set_tx(false);
         FURI_LOG_E(RADIO_TAG, "Test transmission start failed: %d", command->status);
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
     }
 }
 
 static void radio_service_cmd_test_stop(RadioService* instance, RadioCommand* command) {
     instance->test_mode = false;
-    instance->state = RadioStateIdle;
+    radio_service_set_state(instance, RadioStateIdle);
     radio_frontend_set_tx(false);
     command->status = sx1262_standby(instance->radio);
 }

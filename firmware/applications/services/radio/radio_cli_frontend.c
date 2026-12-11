@@ -89,9 +89,10 @@ static void radio_cli_frontend_print_state(void) {
     printf("\tradio\t\t: %s\r\n", radio_cli_frontend_path(&state));
     /* the lines as the pads read them, not the state the service thinks it set */
     printf(
-        "\tpins\t\t: fe=%u lna=%u filter=%u%u (io6, io7, io9, io8)\r\n",
+        "\tpins\t\t: fe=%u lna=%u led=%u filter=%u%u (io6, io7, io15, io8, io9)\r\n",
         furi_hal_gpio_read(&gpio_radio_fe),
         furi_hal_gpio_read(&gpio_radio_lna),
+        furi_hal_gpio_read(&gpio_led_tx),
         furi_hal_gpio_read(&gpio_radio_filter_b),
         furi_hal_gpio_read(&gpio_radio_filter_a));
     printf("Codes: 00 isolate, 01 915 MHz, 10 868 MHz, 11 bypass\r\n");
@@ -106,7 +107,7 @@ static void radio_cli_frontend_usage(void) {
     printf("radio frontend lna on | off | auto\r\n");
     printf("  Drive the LNA (io7, active low): always on, always off, or only while receiving\r\n");
     printf("radio frontend filter auto | isolate | 915 | 868 | bypass\r\n");
-    printf("  Pick the filter by hand, or let the carrier pick it (io8, io9)\r\n");
+    printf("  Pick the filter by hand, or let the carrier pick it (io9, io8)\r\n");
 }
 
 /** "auto", "on" or "off" */

@@ -68,8 +68,8 @@ static const FuriHalSerialResources furi_hal_serial_resources[FuriHalSerialIdMax
             .alt_fn = GpioAltFn7Pio1,
             .gpio =
                 {
-                    /* PIO UART is not routed on this board */
-                    [FuriHalSerialPinTx] = NULL,
+                    /* transmit only: the console needs no receive path */
+                    [FuriHalSerialPinTx] = &gpio_debug_tx,
                     [FuriHalSerialPinRx] = NULL,
                     [FuriHalSerialPinRts] = NULL,
                     [FuriHalSerialPinCts] = NULL,

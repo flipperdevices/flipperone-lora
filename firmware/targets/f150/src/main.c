@@ -14,8 +14,8 @@ int32_t init_task(void* context) {
     // Flipper FURI HAL
     furi_hal_init();
 
-    // Set the UART for logging output
-    furi_hal_serial_control_set_logging_config(FuriHalSerialIdUart0, 230400);
+    // Debug console: a PIO UART on io17, so the hardware UART stays free
+    furi_hal_serial_control_set_logging_config(FuriHalSerialIdUartPio, 230400);
     // ToDo: set debug mode
     furi_log_set_level(FuriLogLevelInfo);
 

@@ -68,7 +68,7 @@ void radio_service_start_next_tx(RadioService* instance) {
         /* the hop timer paces transmission: one packet per slot, on the
          * channel of that slot */
         instance->tx_active = false;
-        instance->state = instance->rx_enabled ? RadioStateRx : RadioStateIdle;
+        radio_service_set_state(instance, instance->rx_enabled ? RadioStateRx : RadioStateIdle);
         return;
     }
 
@@ -84,7 +84,7 @@ void radio_service_start_next_tx(RadioService* instance) {
     if(instance->rx_enabled) {
         radio_service_start_rx(instance);
     } else {
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
     }
 }
 
@@ -101,7 +101,7 @@ bool radio_service_tx_start_front(RadioService* instance) {
     Sx1262Status status = sx1262_start_tx(instance->radio, item->data, item->len, item->timeout_ms);
     if(status == Sx1262StatusOk) {
         instance->tx_active = true;
-        instance->state = RadioStateTx;
+        radio_service_set_state(instance, RadioStateTx);
         return true;
     }
 
@@ -135,7 +135,7 @@ void radio_service_tx_done(RadioService* instance) {
          * counter picked */
         radio_fhss_on_tx_done(instance);
         instance->tx_active = false;
-        instance->state = instance->rx_enabled ? RadioStateRx : RadioStateIdle;
+        radio_service_set_state(instance, instance->rx_enabled ? RadioStateRx : RadioStateIdle);
         return;
     }
 
@@ -153,7 +153,7 @@ static void radio_service_rx_timeout(RadioService* instance) {
      * call RxStart again to continue listening */
     instance->stats.rx_timeouts++;
     instance->rx_enabled = false;
-    instance->state = RadioStateIdle;
+    radio_service_set_state(instance, RadioStateIdle);
     /* the chip left Rx on its own: put it in standby so the front-end follows */
     sx1262_standby(instance->radio);
 }

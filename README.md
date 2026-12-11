@@ -56,13 +56,14 @@ line for the front-end, an LNA, and two band filters behind two select lines.
 
 | Signal | GPIO |
 | --- | --- |
-| Debug UART TX/RX (UART0) | 0 / 1 |
+| UART0 TX/RX, reserved for a future application | 0 / 1 |
+| Debug console TX (PIO UART, 230400 8N1) | 17 |
 | SX1262 NRST | 2 |
 | SX1262 BUSY | 4 |
 | SX1262 DIO1 | 5 |
 | RX front-end enable (active high) | 6 |
 | LNA enable (active low) | 7 |
-| RX filter select A / B | 8 / 9 |
+| RX filter select A (low bit) / B (high bit) | 9 / 8 |
 | SX1262 SCK / MOSI / MISO (SPI1) | 10 / 11 / 12 |
 | SX1262 NSS | 13 |
 | TX LED (active high) | 15 |

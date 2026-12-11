@@ -139,7 +139,7 @@ static void radio_fhss_serve_slot(RadioService* instance) {
     } else if(instance->rx_enabled) {
         radio_service_start_rx(instance);
     } else {
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
     }
 }
 
@@ -243,7 +243,7 @@ void radio_fhss_slot(RadioService* instance) {
 
     /* transmitter: one packet per slot, on the channel the count picked */
     if(instance->tx_count == 0) {
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
         return;
     }
     radio_fhss_serve_slot(instance);
@@ -444,5 +444,5 @@ void radio_fhss_on_rx_timeout(RadioService* instance) {
 
     /* listening is continuous in hopping mode; a chip timeout here only means
      * an arm that was cut short by a retune */
-    instance->state = RadioStateIdle;
+    radio_service_set_state(instance, RadioStateIdle);
 }

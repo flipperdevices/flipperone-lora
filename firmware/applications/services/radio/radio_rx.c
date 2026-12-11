@@ -8,11 +8,11 @@ Sx1262Status radio_service_start_rx(RadioService* instance) {
     Sx1262Status status =
         sx1262_start_rx(instance->radio, instance->rx_timeout_ms, instance->rx_single);
     if(status == Sx1262StatusOk) {
-        instance->state = RadioStateRx;
+        radio_service_set_state(instance, RadioStateRx);
     } else {
         FURI_LOG_E(RADIO_TAG, "Rx start failed: %d", status);
         instance->rx_enabled = false;
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
     }
     return status;
 }
@@ -78,7 +78,7 @@ void radio_service_rx_event(RadioService* instance, uint16_t irq) {
     if(instance->rx_single) {
         /* the radio leaves Rx automatically, update the state */
         instance->rx_enabled = false;
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
         radio_fhss_stop(instance);
     }
 }

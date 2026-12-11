@@ -18,16 +18,20 @@ typedef struct {
     const bool debug;
 } GpioPinRecord;
 
-/* Debug UART (UART0) */
+/* UART0: reserved for a future application, not the console */
 extern const GpioPin gpio_uart0_tx;
 extern const GpioPin gpio_uart0_rx;
+
+/* Debug console (PIO UART, transmit only) */
+extern const GpioPin gpio_debug_tx;
 
 /* SX1262 control lines */
 extern const GpioPin gpio_sx1262_nrst;
 extern const GpioPin gpio_sx1262_busy;
 extern const GpioPin gpio_sx1262_dio1;
 
-/* Receive front-end: power, LNA and the two filter select bits */
+/* Receive front-end: power, LNA and the two filter select bits (A is the low
+ * bit of the code, B the high one) */
 extern const GpioPin gpio_radio_fe;
 extern const GpioPin gpio_radio_lna;
 extern const GpioPin gpio_radio_filter_a;

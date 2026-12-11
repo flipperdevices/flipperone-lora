@@ -29,7 +29,7 @@ static void radio_noise_end_probe(RadioService* instance) {
     instance->rx_enabled = false;
     if(instance->state == RadioStateRx) {
         sx1262_standby(instance->radio);
-        instance->state = RadioStateIdle;
+        radio_service_set_state(instance, RadioStateIdle);
     }
 }
 

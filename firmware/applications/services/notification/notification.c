@@ -8,42 +8,45 @@
 
 #define NOTIFICATION_QUEUE_LEN (8U)
 #define NOTIFICATION_RX_LED_TIME_MS (50U)
-#define NOTIFICATION_POLL_PERIOD_MS (20U)
 
 typedef struct {
     FuriEventLoop* event_loop;
     FuriMessageQueue* message_queue;
-    FuriEventLoopTimer* timer;
+    FuriEventLoopTimer* rx_timer;
     FuriPubSubSubscription* radio_subscription;
+    RadioService* radio;
 
     bool tx_active;
-    uint32_t rx_led_until_ms;
+    bool rx_active;
+
+    RadioEvent event;
 } Notification;
 
 static void notification_led_update(Notification* instance) {
-    bool led = instance->tx_active || (furi_get_tick() < instance->rx_led_until_ms);
-    furi_hal_gpio_write(&gpio_led_tx, led);
+    furi_hal_gpio_write(&gpio_led_tx, instance->tx_active || instance->rx_active);
+}
+
+static void notification_rx_led_done(void* context) {
+    Notification* instance = context;
+    instance->rx_active = false;
+    notification_led_update(instance);
 }
 
 static void notification_message_received(FuriEventLoopObject* object, void* context) {
     Notification* instance = context;
-    RadioEvent event;
+    RadioEvent* event = &instance->event;
 
-    if(furi_message_queue_get(object, &event, 0) != FuriStatusOk) {
+    if(furi_message_queue_get(object, event, 0) != FuriStatusOk) {
         return;
     }
 
-    if(event.type == RadioEventPacketSent) {
-        instance->tx_active = (event.tx.queue_depth > 0);
-    } else if(event.type == RadioEventPacketReceived) {
-        instance->rx_led_until_ms = furi_get_tick() + NOTIFICATION_RX_LED_TIME_MS;
+    if(event->type == RadioEventPacketReceived) {
+        instance->rx_active = true;
+        furi_event_loop_timer_start(instance->rx_timer, NOTIFICATION_RX_LED_TIME_MS);
+    } else if(event->type == RadioEventStateChanged) {
+        instance->tx_active = (event->state == RadioStateTx);
     }
 
-    notification_led_update(instance);
-}
-
-static void notification_timer_callback(void* context) {
-    Notification* instance = context;
     notification_led_update(instance);
 }
 
@@ -69,14 +72,13 @@ int32_t notification_srv(void* p) {
         notification_message_received,
         instance);
 
-    instance->timer = furi_event_loop_timer_alloc(
-        instance->event_loop, notification_timer_callback, FuriEventLoopTimerTypePeriodic, instance);
-    furi_event_loop_timer_start(instance->timer, NOTIFICATION_POLL_PERIOD_MS);
+    instance->rx_timer = furi_event_loop_timer_alloc(
+        instance->event_loop, notification_rx_led_done, FuriEventLoopTimerTypeOnce, instance);
 
-    RadioService* radio = furi_record_open(RECORD_RADIO);
+    /* held for the lifetime of the service: the LED polls the state */
+    instance->radio = furi_record_open(RECORD_RADIO);
     instance->radio_subscription = furi_pubsub_subscribe(
-        radio_service_get_event_pubsub(radio), notification_radio_event, instance);
-    furi_record_close(RECORD_RADIO);
+        radio_service_get_event_pubsub(instance->radio), notification_radio_event, instance);
 
     furi_event_loop_run(instance->event_loop);
 

@@ -28,6 +28,8 @@ typedef enum {
 typedef enum {
     RadioEventPacketReceived,
     RadioEventPacketSent,
+    /** The radio moved to another state, `state` says which one */
+    RadioEventStateChanged,
 } RadioEventType;
 
 typedef struct {
@@ -51,6 +53,7 @@ typedef struct {
             uint32_t queue_depth;
             Sx1262Status status;
         } tx;
+        RadioState state;
     };
 } RadioEvent;
 
@@ -98,6 +101,9 @@ int32_t radio_srv(void* context);
 
 /** Get the radio event pubsub, events are published from the radio thread */
 FuriPubSub* radio_service_get_event_pubsub(RadioService* instance);
+
+/** Every state change goes through here: it publishes RadioEventStateChanged */
+void radio_service_set_state(RadioService* instance, RadioState state);
 
 /** Validate and apply the full radio configuration, returns Sx1262StatusOk on success */
 Sx1262Status radio_service_configure(RadioService* instance, const Sx1262Config* config);
@@ -150,6 +156,7 @@ Sx1262Status radio_service_register_write(RadioService* instance, uint16_t addre
 
 /** Get radio counters */
 void radio_service_get_stats(RadioService* instance, RadioStats* stats);
+
 
 /**
  * Start a fresh noise-floor measurement. The current floor stays in place as
