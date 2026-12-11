@@ -61,7 +61,7 @@ line for the front-end, an LNA, and two band filters behind two select lines.
 | SX1262 BUSY | 4 |
 | SX1262 DIO1 | 5 |
 | RX front-end enable (active high) | 6 |
-| LNA enable (active high) | 7 |
+| LNA enable (active low) | 7 |
 | RX filter select A / B | 8 / 9 |
 | SX1262 SCK / MOSI / MISO (SPI1) | 10 / 11 / 12 |
 | SX1262 NSS | 13 |
@@ -72,7 +72,7 @@ The filter select lines carry a two-bit code: `00` isolate, `01` 915 MHz,
 covers a band from `board_config.h` (25 MHz wide for now) and anything outside
 both bands takes the bypass. The front-end carries both directions: its power
 line is high while the chip transmits or receives, and the LNA, being a receive
-amplifier, is high only while it receives. `radio frontend` can drive both lines
+amplifier, is pulled low (active low) only while it receives. `radio frontend` can drive both lines
 by hand (`on`, `off`) or leave them to that path (`auto`, the default).
 
 The transmit power a host asks for is the power at the antenna:

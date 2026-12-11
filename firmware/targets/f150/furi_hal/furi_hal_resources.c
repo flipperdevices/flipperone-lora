@@ -9,7 +9,8 @@ void furi_hal_resources_init(void) {
     furi_hal_gpio_init_simple(&gpio_radio_fe, GpioModeOutputPushPull);
     furi_hal_gpio_write(&gpio_radio_fe, false);
     furi_hal_gpio_init_simple(&gpio_radio_lna, GpioModeOutputPushPull);
-    furi_hal_gpio_write(&gpio_radio_lna, false);
+    /* active low: high keeps the LNA off until the front-end says otherwise */
+    furi_hal_gpio_write(&gpio_radio_lna, true);
     furi_hal_gpio_init_simple(&gpio_radio_filter_a, GpioModeOutputPushPull);
     furi_hal_gpio_write(&gpio_radio_filter_a, false);
     furi_hal_gpio_init_simple(&gpio_radio_filter_b, GpioModeOutputPushPull);

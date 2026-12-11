@@ -45,11 +45,12 @@ static void radio_cli_frontend_line(void) {
     RadioFrontendState state;
     radio_frontend_get_state(&state);
     printf(
-        "frontend %s (io6 %s), lna %s (io7 %s), filter %s%s (%s), %lu Hz, %s\r\n",
+        "frontend %s (io6 %s), lna %s (io7 %s = %s), filter %s%s (%s), %lu Hz, %s\r\n",
         radio_frontend_mode_name(state.fe_mode),
         state.fe_pin ? "high" : "low",
         radio_frontend_mode_name(state.lna_mode),
         state.lna_pin ? "high" : "low",
+        state.lna_on ? "on" : "off",
         state.auto_filter ? "auto -> " : "manual -> ",
         radio_frontend_filter_name(state.active),
         radio_cli_frontend_bits(state.active),
@@ -67,9 +68,10 @@ static void radio_cli_frontend_print_state(void) {
         radio_frontend_mode_name(state.fe_mode),
         state.fe_pin ? "high" : "low");
     printf(
-        "\tlna\t\t: %s, io7 %s (auto: high while receiving)\r\n",
+        "\tlna\t\t: %s, io7 %s = %s (auto: on while receiving)\r\n",
         radio_frontend_mode_name(state.lna_mode),
-        state.lna_pin ? "high" : "low");
+        state.lna_pin ? "high" : "low",
+        state.lna_on ? "on" : "off");
     printf(
         "\tfilter\t\t: %s -> %s (%s)\r\n",
         state.auto_filter ? "auto" : "manual",
@@ -102,7 +104,7 @@ static void radio_cli_frontend_usage(void) {
     printf("radio frontend on | off | auto\r\n");
     printf("  Drive the front-end power (io6): always on, always off, or by the radio's path\r\n");
     printf("radio frontend lna on | off | auto\r\n");
-    printf("  Drive the LNA (io7): always on, always off, or only while receiving\r\n");
+    printf("  Drive the LNA (io7, active low): always on, always off, or only while receiving\r\n");
     printf("radio frontend filter auto | isolate | 915 | 868 | bypass\r\n");
     printf("  Pick the filter by hand, or let the carrier pick it (io8, io9)\r\n");
 }

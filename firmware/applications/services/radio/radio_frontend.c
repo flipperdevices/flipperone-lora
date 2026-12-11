@@ -22,6 +22,7 @@ typedef struct {
     RadioFrontendMode fe_mode;
     RadioFrontendMode lna_mode;
     bool fe_pin;
+    bool lna_on; /**< the LNA is enabled, which is the line pulled low */
     bool lna_pin;
     /** The filter follows the frequency rather than `manual` */
     bool auto_filter;
@@ -67,9 +68,11 @@ static void frontend_apply(void) {
     const bool fe = frontend_line(frontend.fe_mode, active);
     const bool lna = frontend_line(frontend.lna_mode, frontend.rx);
     frontend.fe_pin = fe;
-    frontend.lna_pin = lna;
+    frontend.lna_on = lna;
+    /* the LNA enable is active low: 0 switches it on */
+    frontend.lna_pin = !lna;
     furi_hal_gpio_write(&gpio_radio_fe, fe);
-    furi_hal_gpio_write(&gpio_radio_lna, lna);
+    furi_hal_gpio_write(&gpio_radio_lna, !lna);
 
     const RadioFrontendFilter filter = frontend.auto_filter ?
                                            radio_frontend_filter_for_frequency(frontend.frequency_hz) :
@@ -157,6 +160,7 @@ void radio_frontend_get_state(RadioFrontendState* state) {
         .fe_mode = frontend.fe_mode,
         .lna_mode = frontend.lna_mode,
         .fe_pin = frontend.fe_pin,
+        .lna_on = frontend.lna_on,
         .lna_pin = frontend.lna_pin,
         .auto_filter = frontend.auto_filter,
         .active = frontend.active,

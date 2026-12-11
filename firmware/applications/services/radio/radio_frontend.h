@@ -42,7 +42,8 @@ typedef struct {
     RadioFrontendMode fe_mode; /**< how the power line (io6) is driven */
     RadioFrontendMode lna_mode; /**< how the LNA line (io7) is driven */
     bool fe_pin; /**< what the power line is at now */
-    bool lna_pin; /**< what the LNA line is at now */
+    bool lna_on; /**< the LNA is enabled, which is the line pulled low */
+    bool lna_pin; /**< what the LNA line is at now (low = on, active low) */
     bool auto_filter; /**< the filter follows the frequency */
     RadioFrontendFilter active; /**< the code on the select lines now */
     uint32_t frequency_hz; /**< the carrier the auto filter is chosen for */
@@ -59,7 +60,8 @@ void radio_frontend_set_tx(bool transmitting);
 /** How the power line is driven: auto (the path), always on, always off */
 void radio_frontend_set_fe_mode(RadioFrontendMode mode);
 
-/** How the LNA line is driven: auto (receive only), always on, always off */
+/** How the LNA line is driven: auto (receive only), always on, always off. The
+ * line itself is active low: 0 switches the LNA on. */
 void radio_frontend_set_lna_mode(RadioFrontendMode mode);
 
 /** The carrier changed; moves the filter when it is in auto */
