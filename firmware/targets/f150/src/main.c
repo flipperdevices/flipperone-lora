@@ -1,12 +1,19 @@
 #include <furi.h>
 #include <furi_hal.h>
-#include <furi_hal_nvm.h>
 #include <furi_bsp.h>
 #include <flipper.h>
 
 #include "pico/multicore.h"
+#include "pico/runtime.h"
 
 #define TAG "Main"
+
+/* C++ global constructors (libstdc++'s emergency exception pool) call malloc
+ * before main().  The Furi heap size comes from furi_hal_memory_init(), which
+ * normally runs at the top of main(); run it as a PICO runtime pre-initializer
+ * so the first constructor allocation sees the real heap instead of crashing
+ * with "out of memory". */
+PICO_RUNTIME_INIT_FUNC(furi_hal_memory_init, "90000");
 
 int32_t init_task(void* context) {
     UNUSED(context);
@@ -46,11 +53,8 @@ int main(void) {
     furi_thread_set_priority(main_thread, FuriThreadPriorityInit);
     furi_thread_start(main_thread);
 
-    // somehow openocd fucks up the multicore reset
-    // so we need to reset core1 manually
-    sleep_ms(5);
+    /* Keep core 1 in a known reset state until MeshCore asks for it. */
     multicore_reset_core1();
-    (void)multicore_fifo_pop_blocking();
 
     // Run Kernel
     furi_run();

@@ -70,6 +70,10 @@ enum {
     ITF_NUM_CDC1_COM,
     ITF_NUM_CDC1_DATA,
 #endif
+#if (CFG_TUD_CDC >= 3)
+    ITF_NUM_CDC2_COM,
+    ITF_NUM_CDC2_DATA,
+#endif
     ITF_NUM_TOTAL
 };
 
@@ -83,6 +87,12 @@ enum {
 #define CDC1_DATA_IN_EP_NUM      0x86
 #endif
 
+#if (CFG_TUD_CDC >= 3)
+#define CDC2_NOTIFICATION_EP_NUM 0x87
+#define CDC2_DATA_OUT_EP_NUM     0x08
+#define CDC2_DATA_IN_EP_NUM      0x89
+#endif
+
 #define CONFIG_TOTAL_LEN (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN * CFG_TUD_CDC)
 
 uint8_t const desc_configuration[] = {
@@ -92,6 +102,10 @@ uint8_t const desc_configuration[] = {
 #if (CFG_TUD_CDC >= 2)
     // Interface 2 + 3: CLI debug port
     TUD_CDC_DESCRIPTOR(ITF_NUM_CDC1_COM, 5, CDC1_NOTIFICATION_EP_NUM, 64, CDC1_DATA_OUT_EP_NUM, CDC1_DATA_IN_EP_NUM, 64),
+#endif
+#if (CFG_TUD_CDC >= 3)
+    // Interface 4 + 5: MeshCore companion console
+    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC2_COM, 6, CDC2_NOTIFICATION_EP_NUM, 64, CDC2_DATA_OUT_EP_NUM, CDC2_DATA_IN_EP_NUM, 64),
 #endif
 };
 
@@ -119,6 +133,7 @@ char const* usbd_desc_str[] = {
     "flip_one_radio", // 3: Serials will use unique ID if possible
     "Radio Modem RPC", // 4: Interface descriptor for CDC0 (protobuf RPC)
     "Radio Modem CLI", // 5: Interface descriptor for CDC1 (CLI)
+    "MeshCore Console", // 6: Interface descriptor for CDC2 (MeshCore companion)
 };
 
 const uint16_t* tud_descriptor_string_cb(uint8_t index, __unused uint16_t langid) {

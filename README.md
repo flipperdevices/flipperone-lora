@@ -13,9 +13,15 @@ in `lib/drivers`.
 
 ## Features
 
-- Two USB CDC interfaces:
+- Three USB CDC interfaces:
   - **RPC port** - protobuf RPC for host interaction
   - **CLI port** - command line interface for debugging
+  - **MeshCore Console** - MeshCore companion protocol console
+- Optional MeshCore companion: unmodified MeshCore (`firmware/lib/meshcore`)
+  runs on core 1 over a minimal Arduino compatibility layer; core 0 keeps USB,
+  the SX1262 and the filesystem and serves core 1 through an IPC API. Enable
+  and disable it from the CLI with `meshcore on` / `meshcore off`; while it is
+  enabled direct modem, GPIO and RPC operations are unavailable
 - Transparent radio bridge, payload data 1..255 bytes, as-is
 - Full SX1262 control: LoRa (SF5-12, BW 7.8-500 kHz, CR 4/5-4/8, LDRO,
   sync word, CRC, IQ, implicit header) and GFSK (bit rate, deviation,
@@ -92,6 +98,8 @@ firmware/
       rpc_handlers.c request handlers, periodic statistics push
       rpc_codec.c    protobuf <-> driver structure conversion
     cli/           CLI shell service, CDC 1
+    meshcore/      MeshCore companion: core 1 bootstrap, IPC mailbox and rings,
+                   core 0 FS/radio side, minimal Arduino shim
     radio/         radio service: owns the SX1262, state machine, events
       radio.c        service thread, command dispatch, interrupt entry
       radio_tx.c     Tx queue and transmission results
@@ -108,6 +116,7 @@ firmware/
       sx1262_io.c       SPI command, register and buffer access
       sx1262_config.c   validation and the Set*Config command sequence
       sx1262_packet.c   Tx/Rx entry points, packet status, standby/sleep
+    meshcore/  MeshCore submodule (unmodified), littlefs and its deps
     framing/         COBS + CRC16 stream framing for the RPC port
     nanopb/          nanopb runtime (submodule)
     cli/ containers/ toolbox/ corelibs/ freertos/   framework libraries
@@ -131,6 +140,11 @@ Threads and data flow:
 - CLI `radio` command uses the same radio service API.
 - `NotificationSrv` blinks the TX LED on receive and lights it while
   packets are being transmitted.
+- `MeshcoreSrv` owns the third CDC port and the core 0 side of the MeshCore
+  IPC. On `meshcore on` it hands the radio over, starts core 1 and serves
+  core 1 requests for GPIO/SPI (SX1262), the littlefs flash window and life
+  cycle events; `meshcore off` stops core 1, closes the filesystem and
+  returns the modem to the radio service.
 
 ## RPC protocol
 
@@ -181,9 +195,17 @@ radio regs read <addr> [len]        - read radio registers
 radio regs write <addr> <hex>       - write radio registers
 radio reset | radio sleep
 radio diag                          - dump GPIO levels and the last SPI transfers
+radio meshcore on|off|status        - same as the `meshcore` command
+meshcore on|off|status              - start/stop the MeshCore companion, show state
 bootloader                          - reboot to USB bootloader (BOOTSEL)
-gpio <pin> [0|1]                    - debug GPIO access
+gpio <pin> [0|1]                    - debug GPIO access (blocked while MeshCore is on)
 ```
+
+While the MeshCore companion is enabled, direct modem commands (`radio ...`),
+`gpio` and all RPC requests except `ping`, `get_device_info`,
+`set_stats_period` and `bootloader` are rejected; `meshcore off` returns the
+modem to direct control. The MeshCore console is the third CDC interface
+(`MeshCore Console`).
 
 `radio set` parameter names (run `radio set` without arguments for the full
 one-line-per-parameter list with descriptions): common `modem <lora|fsk>`,
@@ -275,6 +297,43 @@ hop cost roughly a millisecond instead.
 `fhss_hops` and `fhss_locked`; `RxPacket` carries `channel` and `frequency`, so
 a host can verify the hop order per received packet. `radio fhss` in the CLI
 prints the schedule and the live engine state.
+
+## MeshCore companion
+
+The MeshCore companion is the official upstream MeshCore submodule at
+`firmware/lib/meshcore`, pinned to the `companion-v1.19.0` release, together
+with its dependencies as submodules (`firmware/lib/littlefs`,
+`firmware/lib/cayennelpp`, `firmware/lib/base64`, `firmware/lib/crypto`).
+RadioLib is not used: the MeshCore radio adapter talks to our own SX1262
+driver on core 0 over the IPC API.  None of the MeshCore/dependency sources
+are patched; all adaptation lives in
+`firmware/applications/services/meshcore/`.
+
+- **Core 1** runs the minimal Arduino compatibility layer and MeshCore:
+  `Arduino.h`, `Print`/`Stream`/`Serial`, littlefs `FS`/`File`. The C++ object
+  graph (`DataStore`, `MyMesh`, serial interfaces) is constructed on core 0
+  before core 1 starts. Core 1 has no allocator of its own: both cores share
+  the single Furi heap, with its existing allocator (`memmgr_heap.c`) executed
+  on either core under one hardware spinlock; scheduler-only calls made by the
+  allocator are skipped on core 1 by thin link-wrap shims.
+- **Core 0** keeps the USB CDCs, the SX1262 driver (SPI, GPIO, DIO1, receive
+  front-end) and the flash. Core 1 talks to it through a synchronous
+  shared-mailbox IPC plus two lock-free SPSC rings for the MeshCore CDC
+  console. The radio adapter on core 1 sends MeshCore radio operations
+  (configure, start Rx/Tx, read packet, IRQ status, RSSI, CAD) to the SX1262
+  driver on core 0; the DIO1 edge is forwarded through a shared sequence
+  counter that core 1 checks.
+- **Filesystem** is a 1 MB littlefs partition at flash offset `0x100000`
+  (`MESHCORE_FS_FLASH_OFFSET`/`MESHCORE_FS_FLASH_SIZE` in
+  `targets/f150/config/board_config.h`), filling the upper half of the 2 MB
+  flash. Only core 0 executes littlefs and flash operations; core 1 calls them
+  over the FS IPC.
+- **Flash safety**: the firmware executes from XIP flash, so core 0 parks
+  core 1 in a RAM-resident wait loop before erasing/programming flash (or
+  uses the RAM-only IPC wait when core 1 is already blocked in an IPC call).
+- Use `meshcore on` / `meshcore off` / `meshcore status` in the main CLI
+  (also available as `radio meshcore ...`). The third CDC port carries the
+  MeshCore companion protocol while enabled.
 
 ## Building
 

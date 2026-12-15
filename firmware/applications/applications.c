@@ -9,6 +9,7 @@ extern int32_t cli_vcp_srv(void* p);
 extern int32_t rpc_srv(void* p);
 extern int32_t radio_srv(void* p);
 extern int32_t notification_srv(void* p);
+extern int32_t meshcore_srv(void* p);
 
 // applications
 extern int32_t cli_on_system_start(void* p);
@@ -51,6 +52,13 @@ const FlipperInternalApplication FLIPPER_SERVICES[] = {
         .name = "NotificationSrv",
         .appid = "notification_srv",
         .stack_size = 1024,
+        .flags = FlipperInternalApplicationFlagDefault,
+    },
+    {
+        .app = meshcore_srv,
+        .name = "MeshcoreSrv",
+        .appid = "meshcore_srv",
+        .stack_size = 1024 * 24,
         .flags = FlipperInternalApplicationFlagDefault,
     },
 };

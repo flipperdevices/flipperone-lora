@@ -6,6 +6,7 @@
 
 #include <board_config.h>
 #include <version/version.h>
+#include <meshcore/meshcore.h>
 
 #include <pb_decode.h>
 #include <pb_encode.h>
@@ -33,6 +34,11 @@ void rpc_stats_period_apply(RpcService* instance, uint32_t period_ms) {
 
 void rpc_stats_timer_callback(void* context) {
     RpcService* instance = context;
+
+    /* no direct radio activity while the MeshCore companion owns the modem */
+    if(meshcore_is_enabled()) {
+        return;
+    }
 
     /* a periodic push must never block the service: skip it when the host is
      * not connected or the CDC pipe has no room (see furi_hal_cdc_send) */
@@ -237,6 +243,23 @@ static void rpc_handle_command(
     RpcService* instance,
     const flipperone_radio_modem_Request* request,
     flipperone_radio_modem_Response* response) {
+    if(meshcore_is_enabled()) {
+        switch(request->which_request) {
+        case flipperone_radio_modem_Request_ping_tag:
+        case flipperone_radio_modem_Request_get_device_info_tag:
+        case flipperone_radio_modem_Request_set_stats_period_tag:
+        case flipperone_radio_modem_Request_bootloader_tag:
+            break;
+        default:
+            response->status = flipperone_radio_modem_Status_STATUS_BUSY;
+            snprintf(
+                response->error,
+                sizeof(response->error),
+                "MeshCore is enabled; disable it with `meshcore off` on the CLI");
+            return;
+        }
+    }
+
     switch(request->which_request) {
     case flipperone_radio_modem_Request_ping_tag:
         rpc_handle_ping(request, response);

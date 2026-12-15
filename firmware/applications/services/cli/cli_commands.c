@@ -6,6 +6,7 @@
 
 #include "cli_command_gpio.h"
 #include "cli_command_system.h"
+#include "cli_command_meshcore.h"
 #include "cli_commands_common.h"
 #include "cli_vcp.h"
 
@@ -17,6 +18,7 @@ static void cli_commands_init(CliRegistry* registry) {
     cli_registry_add_command(registry, "free_blocks", CliCommandFlagParallelSafe, cli_command_free_blocks, NULL);
     cli_registry_add_command(registry, "gpio", CliCommandFlagParallelSafe, cli_command_gpio, NULL);
     cli_registry_add_command(registry, "bootloader", CliCommandFlagDefault, cli_command_bootloader, NULL);
+    cli_registry_add_command(registry, "meshcore", CliCommandFlagDefault, cli_command_meshcore, NULL);
 
     for(size_t i = 0; i < FLIPPER_CLI_COMMANDS_COUNT; i++) {
         const FlipperInternalCommandApplication* command = &FLIPPER_CLI_COMMANDS[i];

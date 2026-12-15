@@ -183,6 +183,19 @@ void radio_service_reset_stats(RadioService* instance);
 /** Get the default radio configuration for the given modulation (LoRa: SF9/BW125k, 868.3 MHz) */
 void radio_service_get_default_config(Sx1262Config* config, Sx1262Modulation modulation);
 
+/**
+ * MeshCore ownership: while the companion is enabled the radio service
+ * stops touching the chip and rejects every direct host request with
+ * Sx1262StatusBusy.  The DIO1 edge is forwarded to the supplied hook; the
+ * SPI bus, reset/BUSY/DIO1 lines and front-end pins are driven through the
+ * MeshCore IPC handler instead.
+ */
+typedef void (*RadioServiceDio1Hook)(void* context);
+
+Sx1262Status radio_service_meshcore_enter(RadioService* instance, RadioServiceDio1Hook hook, void* context);
+Sx1262Status radio_service_meshcore_exit(RadioService* instance);
+bool radio_service_is_external(RadioService* instance);
+
 #ifdef __cplusplus
 }
 #endif

@@ -273,6 +273,24 @@ Sx1262Status sx1262_start_tx(Sx1262* instance, const uint8_t* data, size_t len, 
 Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single);
 
 /**
+ * Start reception with explicit SX1262 IRQ masks: `irq_mask` enables the chip
+ * IRQ sources, `dio1_mask` selects which of them drive DIO1.  MeshCore needs
+ * preamble/header flags readable while only RX_DONE interrupts the host.
+ */
+Sx1262Status sx1262_start_rx_ext(
+    Sx1262* instance,
+    uint32_t timeout_ms,
+    bool single,
+    uint16_t irq_mask,
+    uint16_t dio1_mask);
+
+/**
+ * Start a LoRa channel activity detection (CAD) measurement.  The caller
+ * polls the IRQ status for CAD_DONE and checks CAD_DETECTED.
+ */
+Sx1262Status sx1262_start_cad(Sx1262* instance);
+
+/**
  * Read the received packet from the radio buffer.
  * Must be called after an RX_DONE interrupt.
  */

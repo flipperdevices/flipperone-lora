@@ -1,0 +1,216 @@
+/*
+ * Core 1 bootstrap and cross-core heap glue for the MeshCore companion.
+ *
+ * Core 0 keeps all USB, radio-module, filesystem and flash work; core 1 runs
+ * the minimal Arduino shim and MeshCore, reaching core 0 through the IPC
+ * API.  Both cores share the existing Furi heap from
+ * corelibs/lib/furi/core/memmgr_heap.c instead of owning separate allocators.
+ *
+ * The heap implementation is not multi-core aware: it suspends the FreeRTOS
+ * scheduler around list mutations, and a hardware spinlock alone cannot stop
+ * same-core preemption on core 0.  The link-wrap glue below therefore:
+ *  - holds one hardware spinlock around every allocator entry point on both
+ *    cores (recursive on the same core for the allocator's own nested callers);
+ *  - on core 0 keeps the existing scheduler-suspend semantics (an outer
+ *    suspend spans the spinlock hold, so xTaskResumeAll cannot yield while the
+ *    lock is held);
+ *  - on core 1, where the scheduler does not exist, makes the allocator's
+ *    vTaskSuspendAll/xTaskResumeAll calls no-ops and hides the current Furi
+ *    thread id so heap thread tracing is skipped;
+ *  - wraps the heap introspection entry points that walk the free list so
+ *    CLI commands such as `free`/`free_blocks` cannot race core 1.
+ *
+ * The allocator code itself stays untouched in corelibs.  The core 1 stack
+ * lives in normal SRAM (the SDK's default .stack1_dummy is in SCRATCH_X and
+ * is too small for the MeshCore call graph).
+ */
+
+#include "meshcore.h"
+#include "meshcore_ipc.h"
+
+#include <stddef.h>
+#include <stdint.h>
+#include <pico/multicore.h>
+#include <pico/platform.h>
+#include <pico/runtime_init.h>
+#include <hardware/sync.h>
+#include <FreeRTOS.h>
+#include <task.h>
+
+void meshcore_app_run(void);
+
+#define MESHCORE_CORE1_STACK_SIZE (24u * 1024u)
+
+static uint32_t meshcore_core1_stack[MESHCORE_CORE1_STACK_SIZE / sizeof(uint32_t)]
+    __attribute__((aligned(8)));
+
+static void meshcore_core1_entry(void) {
+    meshcore_app_run();
+
+    while(1) {
+        __wfi();
+    }
+}
+
+void meshcore_core1_launch(void) {
+    multicore_fifo_drain();
+    meshcore_ipc_shared.core1_running = 1U;
+    meshcore_ipc_shared.core1_in_ipc = 0U;
+    meshcore_ipc_shared.flash_pause_req = 0U;
+    meshcore_ipc_shared.flash_pause_ack = 0U;
+    __dmb();
+    multicore_launch_core1_with_stack(
+        meshcore_core1_entry, meshcore_core1_stack, sizeof(meshcore_core1_stack));
+}
+
+void meshcore_core1_reset(void) {
+    multicore_reset_core1();
+    multicore_fifo_drain();
+    meshcore_ipc_shared.core1_running = 0U;
+    meshcore_ipc_shared.core1_in_ipc = 0U;
+    meshcore_ipc_shared.flash_pause_req = 0U;
+    meshcore_ipc_shared.flash_pause_ack = 0U;
+    __dmb();
+}
+
+/* ------------------------------------------------------------------------- *
+ * Shared Furi heap glue
+ *
+ * TODO: This is a temporary workaround. The proper fix belongs in corelibs:
+ * make the Furi heap (memmgr_heap.c) multi-core aware instead of intercepting
+ * its FreeRTOS scheduler/tracing calls with link wraps from this file.
+ * ------------------------------------------------------------------------- */
+
+#define MESHCORE_HEAP_SPINLOCK_ID       PICO_SPINLOCK_ID_CLAIM_FREE_FIRST
+#define MESHCORE_HEAP_LOCK_OWNER_NONE   (0xFFFFFFFFu)
+
+static volatile uint32_t meshcore_heap_lock_owner = MESHCORE_HEAP_LOCK_OWNER_NONE;
+static volatile uint32_t meshcore_heap_lock_depth;
+
+/* Claim the lock during preinit, before any C++ global constructor or SDK
+ * library can allocate from the heap and before any other dynamic spinlock
+ * claim can pick this slot. */
+static void meshcore_heap_spinlock_claim(void) {
+    meshcore_heap_lock_owner = MESHCORE_HEAP_LOCK_OWNER_NONE;
+    meshcore_heap_lock_depth = 0U;
+    spin_lock_claim(MESHCORE_HEAP_SPINLOCK_ID);
+    __dmb();
+}
+PICO_RUNTIME_INIT_FUNC(meshcore_heap_spinlock_claim, "10000");
+
+static inline void meshcore_heap_lock(void) {
+    const uint32_t core = get_core_num();
+    if(meshcore_heap_lock_owner == core) {
+        meshcore_heap_lock_depth = meshcore_heap_lock_depth + 1U;
+        return;
+    }
+    spin_lock_unsafe_blocking(spin_lock_instance(MESHCORE_HEAP_SPINLOCK_ID));
+    meshcore_heap_lock_owner = core;
+    meshcore_heap_lock_depth = 1U;
+}
+
+static inline void meshcore_heap_unlock(void) {
+    const uint32_t depth = meshcore_heap_lock_depth - 1U;
+    meshcore_heap_lock_depth = depth;
+    if(depth == 0U) {
+        meshcore_heap_lock_owner = MESHCORE_HEAP_LOCK_OWNER_NONE;
+        spin_unlock_unsafe(spin_lock_instance(MESHCORE_HEAP_SPINLOCK_ID));
+    }
+}
+
+extern void* __real_pvPortMalloc(size_t size);
+extern void __real_vPortFree(void* ptr);
+extern void __real_vTaskSuspendAll(void);
+extern BaseType_t __real_xTaskResumeAll(void);
+extern FuriThreadId __real_furi_thread_get_current_id(void);
+extern size_t __real_memmgr_heap_get_max_free_block(void);
+extern void __real_memmgr_heap_printf_free_blocks(void);
+
+/* Core 0 needs the scheduler suspended while it owns the heap spinlock, so no
+ * other core 0 task can be preempted into the allocator while the lock is
+ * held.  The allocator's own inner suspend/resume pair nests inside it. */
+void* __wrap_pvPortMalloc(size_t size) {
+    if(get_core_num() == 0U) {
+        __real_vTaskSuspendAll();
+        meshcore_heap_lock();
+        void* result = __real_pvPortMalloc(size);
+        meshcore_heap_unlock();
+        (void)__real_xTaskResumeAll();
+        return result;
+    }
+
+    meshcore_heap_lock();
+    void* result = __real_pvPortMalloc(size);
+    meshcore_heap_unlock();
+    return result;
+}
+
+void __wrap_vPortFree(void* ptr) {
+    if(get_core_num() == 0U) {
+        __real_vTaskSuspendAll();
+        meshcore_heap_lock();
+        __real_vPortFree(ptr);
+        meshcore_heap_unlock();
+        (void)__real_xTaskResumeAll();
+        return;
+    }
+
+    meshcore_heap_lock();
+    __real_vPortFree(ptr);
+    meshcore_heap_unlock();
+}
+
+/* FreeRTOS scheduler primitives are valid only on core 0.  The non-preemptive
+ * core 1 relies on the heap spinlock and keeps interrupts masked instead. */
+void __wrap_vTaskSuspendAll(void) {
+    if(get_core_num() == 0U) {
+        __real_vTaskSuspendAll();
+    }
+}
+
+BaseType_t __wrap_xTaskResumeAll(void) {
+    if(get_core_num() != 0U) {
+        return pdFALSE;
+    }
+    return __real_xTaskResumeAll();
+}
+
+/* Heap thread tracing calls furi_thread_get_current_id(); core 1 has no Furi
+ * thread, so returning NULL makes traceMALLOC/traceFREE skip the trace dict. */
+FuriThreadId __wrap_furi_thread_get_current_id(void) {
+    if(get_core_num() != 0U) {
+        return NULL;
+    }
+    return __real_furi_thread_get_current_id();
+}
+
+size_t __wrap_memmgr_heap_get_max_free_block(void) {
+    if(get_core_num() == 0U) {
+        __real_vTaskSuspendAll();
+        meshcore_heap_lock();
+        size_t result = __real_memmgr_heap_get_max_free_block();
+        meshcore_heap_unlock();
+        (void)__real_xTaskResumeAll();
+        return result;
+    }
+
+    meshcore_heap_lock();
+    size_t result = __real_memmgr_heap_get_max_free_block();
+    meshcore_heap_unlock();
+    return result;
+}
+
+void __wrap_memmgr_heap_printf_free_blocks(void) {
+    if(get_core_num() == 0U) {
+        __real_vTaskSuspendAll();
+        meshcore_heap_lock();
+        __real_memmgr_heap_printf_free_blocks();
+        meshcore_heap_unlock();
+        (void)__real_xTaskResumeAll();
+        return;
+    }
+
+    meshcore_heap_lock();
+    __real_memmgr_heap_printf_free_blocks();
+    meshcore_heap_unlock();
+}

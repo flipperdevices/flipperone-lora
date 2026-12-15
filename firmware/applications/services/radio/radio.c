@@ -187,6 +187,61 @@ static void radio_service_cmd_register_access(RadioService* instance, RadioComma
     }
 }
 
+static void radio_service_cmd_meshcore_enter(RadioService* instance, RadioCommand* command) {
+    if(instance->external_mode) {
+        command->status = Sx1262StatusOk;
+        return;
+    }
+
+    /* stop every radio-service activity before handing the chip over: the
+     * companion reinitializes it through the reset line and drives SPI and the
+     * front-end itself */
+    radio_service_clear_activity(instance);
+    furi_timer_stop(instance->noise_timer);
+    sx1262_standby(instance->radio);
+    furi_hal_gpio_write(&gpio_led_tx, false);
+
+    instance->dio1_hook = command->meshcore.hook;
+    instance->dio1_hook_context = command->meshcore.context;
+    instance->external_mode = true;
+    command->status = Sx1262StatusOk;
+}
+
+static void radio_service_cmd_meshcore_exit(RadioService* instance, RadioCommand* command) {
+    if(!instance->external_mode) {
+        command->status = Sx1262StatusOk;
+        return;
+    }
+
+    instance->external_mode = false;
+    instance->dio1_hook = NULL;
+    instance->dio1_hook_context = NULL;
+
+    radio_service_clear_activity(instance);
+    furi_hal_gpio_write(&gpio_led_tx, false);
+
+    Sx1262Status status = sx1262_init(instance->radio);
+    if(status == Sx1262StatusOk) {
+        status = radio_service_apply_to_chip(instance, &instance->config);
+        if(status == Sx1262StatusOk) {
+            radio_frontend_set_frequency(instance->config.frequency);
+            /* MeshCore drove the front-end pins directly: re-apply the cached
+             * mode even when it did not change, so the lines leave the state
+             * the companion left behind */
+            RadioFrontendState state;
+            radio_frontend_get_state(&state);
+            radio_frontend_set_fe_mode(state.fe_mode);
+            radio_frontend_set_lna_mode(state.lna_mode);
+            radio_frontend_set_rx(false);
+            radio_frontend_set_tx(false);
+        }
+    }
+
+    radio_noise_restart(&instance->noise);
+    furi_timer_start(instance->noise_timer, furi_ms_to_ticks(RADIO_NOISE_PERIOD_MS));
+    command->status = status;
+}
+
 static void radio_service_cmd_get_stats(RadioService* instance, RadioCommand* command) {
     instance->stats.state = instance->state;
     instance->stats.uptime_ms = furi_get_tick();
@@ -299,6 +354,14 @@ static Sx1262Status radio_service_command_execute(RadioService* instance, RadioC
         command->status = Sx1262StatusOk;
         break;
 
+    case RadioCommandTypeMeshcoreEnter:
+        radio_service_cmd_meshcore_enter(instance, command);
+        break;
+
+    case RadioCommandTypeMeshcoreExit:
+        radio_service_cmd_meshcore_exit(instance, command);
+        break;
+
     default:
         command->status = Sx1262StatusError;
         break;
@@ -326,6 +389,12 @@ static void radio_service_command_handler(FuriEventLoopObject* object, void* con
 
 static void radio_service_irq_callback(void* context) {
     RadioService* instance = context;
+    if(instance->external_mode) {
+        if(instance->dio1_hook != NULL) {
+            instance->dio1_hook(instance->dio1_hook_context);
+        }
+        return;
+    }
     furi_event_flag_set(instance->irq_flag, RADIO_EVENT_FLAG_IRQ);
 }
 
@@ -347,6 +416,9 @@ static void radio_service_irq_handler(FuriEventLoopObject* object, void* context
     RadioService* instance = context;
 
     furi_event_flag_clear(instance->irq_flag, RADIO_EVENT_FLAG_IRQ);
+    if(instance->external_mode) {
+        return;
+    }
 
     uint16_t irq = sx1262_get_irq_status(instance->radio);
     if(irq == SX1262_IRQ_NONE) {
@@ -474,6 +546,11 @@ int32_t radio_srv(void* context) {
 static Sx1262Status radio_service_request(RadioService* instance, RadioCommand* command) {
     furi_check(instance);
     furi_check(!furi_kernel_is_irq_or_masked());
+
+    if(instance->external_mode && command->type != RadioCommandTypeMeshcoreEnter &&
+       command->type != RadioCommandTypeMeshcoreExit) {
+        return Sx1262StatusBusy;
+    }
 
     command->api_lock = api_lock_alloc_locked();
     RadioCommand* command_ptr = command;
@@ -675,6 +752,32 @@ void radio_service_fhss_get_config(RadioService* instance, FhssConfig* config) {
     } else {
         fhss_config_defaults(config);
     }
+}
+
+Sx1262Status radio_service_meshcore_enter(RadioService* instance, RadioServiceDio1Hook hook, void* context) {
+    furi_check(instance);
+    furi_check(hook);
+
+    RadioCommand command = {
+        .type = RadioCommandTypeMeshcoreEnter,
+    };
+    command.meshcore.hook = hook;
+    command.meshcore.context = context;
+    return radio_service_request(instance, &command);
+}
+
+Sx1262Status radio_service_meshcore_exit(RadioService* instance) {
+    furi_check(instance);
+
+    RadioCommand command = {
+        .type = RadioCommandTypeMeshcoreExit,
+    };
+    return radio_service_request(instance, &command);
+}
+
+bool radio_service_is_external(RadioService* instance) {
+    furi_check(instance);
+    return instance->external_mode;
 }
 
 void radio_service_fhss_get_state(RadioService* instance, FhssState* state) {

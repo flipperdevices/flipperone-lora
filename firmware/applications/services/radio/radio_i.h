@@ -56,6 +56,8 @@ typedef enum {
     RadioCommandTypeFhssConfigure,
     RadioCommandTypeFhssGetConfig,
     RadioCommandTypeNoiseCalibrate,
+    RadioCommandTypeMeshcoreEnter,
+    RadioCommandTypeMeshcoreExit,
 } RadioCommandType;
 
 typedef struct {
@@ -84,6 +86,10 @@ typedef struct {
         struct {
             bool preamble;
         } test;
+        struct {
+            RadioServiceDio1Hook hook;
+            void* context;
+        } meshcore;
         FhssConfig fhss;
         RadioStats stats;
     };
@@ -162,6 +168,11 @@ struct RadioService {
     uint32_t noise_probe_deadline_ms;
 
     RadioStats stats;
+
+    /* MeshCore owns the chip and the front-end while enabled */
+    bool external_mode;
+    RadioServiceDio1Hook dio1_hook;
+    void* dio1_hook_context;
 };
 
 /* --- radio.c -------------------------------------------------------------- */
