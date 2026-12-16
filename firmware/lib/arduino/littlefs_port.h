@@ -2,11 +2,11 @@
  * @file littlefs_port.h
  * @brief littlefs block device on the internal RP2350 flash region
  *
- * The MeshCore filesystem lives in a dedicated flash window (see
- * MESHCORE_FS_FLASH_OFFSET / MESHCORE_FS_FLASH_SIZE in board_config.h),
+ * The mesh filesystem lives in a dedicated flash window (see
+ * MESH_FS_FLASH_OFFSET / MESH_FS_FLASH_SIZE in board_config.h),
  * separate from the firmware image and the pico-kvstore bank at the end of
  * flash.  The driver runs on core 0 only; core 1 accesses files through the
- * MeshCore filesystem IPC.
+ * mesh filesystem IPC.
  */
 #pragma once
 
@@ -34,7 +34,7 @@ extern "C" {
 #define MESH_LFS_PROG_SIZE  256u
 #define MESH_LFS_CACHE_SIZE 512u
 #define MESH_LFS_LOOKAHEAD  256u
-#define MESH_LFS_BLOCK_COUNT (MESHCORE_FS_FLASH_SIZE / MESH_LFS_BLOCK_SIZE)
+#define MESH_LFS_BLOCK_COUNT (MESH_FS_FLASH_SIZE / MESH_LFS_BLOCK_SIZE)
 
 /** Mount (formatting first if requested); returns true when mounted */
 bool mesh_lfs_begin(bool format_on_fail);

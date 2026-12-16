@@ -9,7 +9,7 @@ void cli_main_motd(void* context) {
         "FlipperOne Radio Modem\r\n"
         "   Port 1: RPC (protobuf)\r\n"
         "   Port 2: CLI (this interface)\r\n"
-        "   Port 3: MeshCore companion console (after `meshcore on`)\r\n"
+        "   Port 3: Mesh companion console (after enabling a mesh protocol)\r\n"
         "Run `help` or `?` to list available commands\r\n"
         "\r\n");
 

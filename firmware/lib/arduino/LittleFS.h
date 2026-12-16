@@ -1,5 +1,5 @@
 /*
- * Arduino LittleFS compatibility object (MeshCore does
+ * Arduino LittleFS compatibility object (mesh protocol does
  * `#include <LittleFS.h>` and uses the global `LittleFS` object on RP2040).
  */
 

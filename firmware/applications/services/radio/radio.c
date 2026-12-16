@@ -187,7 +187,7 @@ static void radio_service_cmd_register_access(RadioService* instance, RadioComma
     }
 }
 
-static void radio_service_cmd_meshcore_enter(RadioService* instance, RadioCommand* command) {
+static void radio_service_cmd_external_enter(RadioService* instance, RadioCommand* command) {
     if(instance->external_mode) {
         command->status = Sx1262StatusOk;
         return;
@@ -201,13 +201,13 @@ static void radio_service_cmd_meshcore_enter(RadioService* instance, RadioComman
     sx1262_standby(instance->radio);
     furi_hal_gpio_write(&gpio_led_tx, false);
 
-    instance->dio1_hook = command->meshcore.hook;
-    instance->dio1_hook_context = command->meshcore.context;
+    instance->dio1_hook = command->external.hook;
+    instance->dio1_hook_context = command->external.context;
     instance->external_mode = true;
     command->status = Sx1262StatusOk;
 }
 
-static void radio_service_cmd_meshcore_exit(RadioService* instance, RadioCommand* command) {
+static void radio_service_cmd_external_exit(RadioService* instance, RadioCommand* command) {
     if(!instance->external_mode) {
         command->status = Sx1262StatusOk;
         return;
@@ -225,9 +225,9 @@ static void radio_service_cmd_meshcore_exit(RadioService* instance, RadioCommand
         status = radio_service_apply_to_chip(instance, &instance->config);
         if(status == Sx1262StatusOk) {
             radio_frontend_set_frequency(instance->config.frequency);
-            /* MeshCore drove the front-end pins directly: re-apply the cached
+            /* External protocol drove the front-end pins directly: re-apply the cached
              * mode even when it did not change, so the lines leave the state
-             * the companion left behind */
+             * the protocol left behind */
             RadioFrontendState state;
             radio_frontend_get_state(&state);
             radio_frontend_set_fe_mode(state.fe_mode);
@@ -354,12 +354,12 @@ static Sx1262Status radio_service_command_execute(RadioService* instance, RadioC
         command->status = Sx1262StatusOk;
         break;
 
-    case RadioCommandTypeMeshcoreEnter:
-        radio_service_cmd_meshcore_enter(instance, command);
+    case RadioCommandTypeExternalEnter:
+        radio_service_cmd_external_enter(instance, command);
         break;
 
-    case RadioCommandTypeMeshcoreExit:
-        radio_service_cmd_meshcore_exit(instance, command);
+    case RadioCommandTypeExternalExit:
+        radio_service_cmd_external_exit(instance, command);
         break;
 
     default:
@@ -547,8 +547,8 @@ static Sx1262Status radio_service_request(RadioService* instance, RadioCommand* 
     furi_check(instance);
     furi_check(!furi_kernel_is_irq_or_masked());
 
-    if(instance->external_mode && command->type != RadioCommandTypeMeshcoreEnter &&
-       command->type != RadioCommandTypeMeshcoreExit) {
+    if(instance->external_mode && command->type != RadioCommandTypeExternalEnter &&
+       command->type != RadioCommandTypeExternalExit) {
         return Sx1262StatusBusy;
     }
 
@@ -754,23 +754,23 @@ void radio_service_fhss_get_config(RadioService* instance, FhssConfig* config) {
     }
 }
 
-Sx1262Status radio_service_meshcore_enter(RadioService* instance, RadioServiceDio1Hook hook, void* context) {
+Sx1262Status radio_service_external_enter(RadioService* instance, RadioServiceDio1Hook hook, void* context) {
     furi_check(instance);
     furi_check(hook);
 
     RadioCommand command = {
-        .type = RadioCommandTypeMeshcoreEnter,
+        .type = RadioCommandTypeExternalEnter,
     };
-    command.meshcore.hook = hook;
-    command.meshcore.context = context;
+    command.external.hook = hook;
+    command.external.context = context;
     return radio_service_request(instance, &command);
 }
 
-Sx1262Status radio_service_meshcore_exit(RadioService* instance) {
+Sx1262Status radio_service_external_exit(RadioService* instance) {
     furi_check(instance);
 
     RadioCommand command = {
-        .type = RadioCommandTypeMeshcoreExit,
+        .type = RadioCommandTypeExternalExit,
     };
     return radio_service_request(instance, &command);
 }

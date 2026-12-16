@@ -6,7 +6,7 @@
 
 #include <board_config.h>
 #include <version/version.h>
-#include <meshcore/meshcore.h>
+#include <mesh_backend/mesh_backend.h>
 
 #include <pb_decode.h>
 #include <pb_encode.h>
@@ -35,8 +35,8 @@ void rpc_stats_period_apply(RpcService* instance, uint32_t period_ms) {
 void rpc_stats_timer_callback(void* context) {
     RpcService* instance = context;
 
-    /* no direct radio activity while the MeshCore companion owns the modem */
-    if(meshcore_is_enabled()) {
+    /* no direct radio activity while a mesh protocol owns the modem */
+    if(mesh_backend_is_active()) {
         return;
     }
 
@@ -243,7 +243,7 @@ static void rpc_handle_command(
     RpcService* instance,
     const flipperone_radio_modem_Request* request,
     flipperone_radio_modem_Response* response) {
-    if(meshcore_is_enabled()) {
+    if(mesh_backend_is_active()) {
         switch(request->which_request) {
         case flipperone_radio_modem_Request_ping_tag:
         case flipperone_radio_modem_Request_get_device_info_tag:
@@ -255,7 +255,7 @@ static void rpc_handle_command(
             snprintf(
                 response->error,
                 sizeof(response->error),
-                "MeshCore is enabled; disable it with `meshcore off` on the CLI");
+                "A mesh protocol is active; disable it from the CLI first");
             return;
         }
     }

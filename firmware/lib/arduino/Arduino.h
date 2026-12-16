@@ -1,8 +1,8 @@
 /*
- * Minimal Arduino compatibility layer for running MeshCore on the bare
+ * Minimal Arduino compatibility layer for running mesh protocol on the bare
  * picoSDK (core 1 of the radio_module firmware).
  *
- * Only the API surface actually used by the compiled MeshCore file set
+ * Only the API surface actually used by the compiled mesh protocol file set
  * (core, helpers, companion example) is provided.  Hardware-touching calls
  * are implemented on top of picoSDK primitives and the core 0 IPC API.
  */
@@ -52,7 +52,7 @@ typedef unsigned int word;
 #define FALLING 2u
 #define RISING  3u
 
-/** RP2040 Arduino core compatibility object (MeshCore board reboot hook) */
+/** RP2040 Arduino core compatibility object (protocol board reboot hook) */
 class RP2040Class {
 public:
     void reboot(void);
@@ -139,12 +139,12 @@ void noTone(uint32_t pin);
 
 long map(long x, long in_min, long in_max, long out_min, long out_max);
 
-/* AVR-style itoa family (used by MeshCore TxtDataHelpers) */
+/* AVR-style itoa family (used by mesh protocol TxtDataHelpers) */
 char* ltoa(long v, char* buf, int base);
 char* ultoa(unsigned long v, char* buf, int base);
 
 /** ------------------------------------------------------------------------- *
- * String: minimal value type (only what the compiled MeshCore file set and
+ * String: minimal value type (only what the compiled mesh protocol file set and
  * the CayenneLPP decode stubs need)
  * ------------------------------------------------------------------------- */
 
@@ -234,7 +234,7 @@ inline String operator+(const char* a, const String& b) {
 }
 
 /** ------------------------------------------------------------------------- *
- * Serial: the MeshCore CDC port (USB CDC #1 on the host side, bridged
+ * Serial: the mesh protocol CDC port (USB CDC #1 on the host side, bridged
  * through the IPC rings, see mesh/ipc.h)
  * ------------------------------------------------------------------------- */
 

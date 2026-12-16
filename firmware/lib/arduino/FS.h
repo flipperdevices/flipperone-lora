@@ -1,14 +1,13 @@
 /*
  * Arduino FS / File compatibility layer backed by littlefs
- * (https://github.com/littlefs-project/littlefs, MIT) over the external
- * SPI NOR flash (see src/extflash.h). Implements the exact fs::FS / File /
- * FSInfo surface MeshCore uses on RP2040 (IdentityStore, DataStore,
- * ClientACL, RegionMap, TransportKeyStore, MyMesh CLI rescue).
+ * (https://github.com/littlefs-project/littlefs, MIT) on the internal
+ * RP2350 flash window. Implements the fs::FS / File / FSInfo surface used
+ * by Arduino protocol firmware on RP2040.
  *
- * littlefs runs on core 0 (see mesh/fs_rpc.h): methods invoked on core 1
- * forward every operation over the FS RPC and block until core 0 completed
- * it; methods invoked on core 0 (fs_server.cpp, settings.c) run against
- * the local Handle pool directly.
+ * littlefs runs on core 0 (see mesh_backend/mesh_fs_ipc.h): methods invoked
+ * on core 1 forward every operation over the filesystem IPC and block until
+ * core 0 completed it; methods invoked on core 0 (mesh_fs_server.cpp) run
+ * against the local Handle pool directly.
  */
 
 #pragma once
@@ -20,8 +19,8 @@
 
 #include "Stream.h"
 #include "littlefs_port.h" /* brings in lfs.h + LFS_CRC definition */
-#include "meshcore_ipc.h" /* FS IPC codes and shared state */
-#include "meshcore_fs_rpc.h" /* core 1 -> core 0 filesystem RPC */
+#include <mesh_backend/mesh_ipc.h> /* FS IPC codes and shared state */
+#include <mesh_backend/mesh_fs_ipc.h> /* core 1 -> core 0 filesystem IPC */
 #include "pico.h" /* get_core_num(): the core this runs on */
 
 /** Arduino-style filesystem info (used by DataStore::getStorage*Kb) */
@@ -52,8 +51,8 @@ public:
      * (Arduino File semantics).
      *
      * On core 0 the Handle owns local littlefs objects; on core 1 it merely
-     * carries the handle id of the copy living on core 0 behind the FS RPC
-     * (mesh/fs_rpc.h). Both travel with the moves. */
+     * carries the handle id of the copy living on core 0 behind the FS IPC
+     * (mesh_backend/mesh_fs_ipc.h). Both travel with the moves. */
     File(File&& other) noexcept
         : Stream(std::move(other))
         , _h(other._h)
@@ -118,12 +117,12 @@ private:
         STATE_DIR
     };
 
-    /* Core 1 mirrors the remote state with the FS RPC codes (fs_rpc.h);
+    /* Core 1 mirrors the remote state with the FS IPC codes (mesh_fs_ipc.h);
      * they must stay identical to the enum above. */
     static_assert(
-        MESHCORE_FS_STATE_INVALID == STATE_INVALID && MESHCORE_FS_STATE_FILE == STATE_FILE &&
-            MESHCORE_FS_STATE_DIR == STATE_DIR,
-        "FS RPC state codes must mirror the File state enum");
+        MESH_FS_STATE_INVALID == STATE_INVALID && MESH_FS_STATE_FILE == STATE_FILE &&
+            MESH_FS_STATE_DIR == STATE_DIR,
+        "FS IPC state codes must mirror the File state enum");
 
     /** Stable storage for one open object (see the move ctor comment).
      * Pulled from a fixed pool in FS.cpp: addresses are stable for the
@@ -134,6 +133,7 @@ private:
         bool used;
         lfs_file_t file;
         lfs_dir_t dir;
+        char path[MESH_IPC_PATH_MAX]; /* core 0: full path for openNextFile() */
     };
 
     Handle* _h = NULL; /* core 0: pool handle (local littlefs) */
@@ -143,10 +143,12 @@ private:
 
     static Handle* alloc(lfs_t* lfs);
     void release(void);
+    static void initPath(Handle* h, const char* path);
+    static void joinPath(const char* dir, const char* name, char* out, size_t out_size);
 
     /* True while running on core 1: every method then forwards to core 0
-     * through the FS RPC instead of touching the local Handle pool (the
-     * littlefs driver and the flash live there, see mesh/fs_rpc.h). */
+     * through the FS IPC instead of touching the local Handle pool (the
+     * littlefs driver and the flash live there, see mesh_fs_ipc.h). */
     static bool remote(void) {
         return get_core_num() != 0u;
     }

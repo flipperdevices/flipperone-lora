@@ -1,5 +1,5 @@
 #include "Arduino.h"
-#include "meshcore_ipc.h"
+#include <mesh_backend/mesh_ipc.h>
 
 #include "hardware/sync.h"
 #include "pico/stdlib.h"
@@ -39,7 +39,7 @@ void delay(unsigned long ms) {
     uint32_t start = time_us_32();
     uint32_t duration_us = (uint32_t)ms * 1000UL;
     while((uint32_t)(time_us_32() - start) < duration_us) {
-        meshcore_ipc_poll();
+        mesh_ipc_poll();
         tight_loop_contents();
     }
 }
@@ -49,7 +49,7 @@ void delayMicroseconds(unsigned int us) {
 }
 
 void yield(void) {
-    meshcore_ipc_poll();
+    mesh_ipc_poll();
 }
 
 /* ------------------------------------------------------------------------- *
@@ -81,15 +81,15 @@ void randomSeed(unsigned long seed) {
  * ------------------------------------------------------------------------- */
 
 void pinMode(uint32_t pin, uint32_t mode) {
-    meshcore_ipc_call(MeshcoreIpcOpGpioMode, (int32_t)pin, (int32_t)mode, 0, NULL, NULL, 0, NULL, 0, NULL);
+    mesh_ipc_call(MeshIpcOpGpioMode, (int32_t)pin, (int32_t)mode, 0, NULL, NULL, 0, NULL, 0, NULL);
 }
 
 void digitalWrite(uint32_t pin, uint32_t val) {
-    meshcore_ipc_call(MeshcoreIpcOpGpioWrite, (int32_t)pin, (int32_t)val, 0, NULL, NULL, 0, NULL, 0, NULL);
+    mesh_ipc_call(MeshIpcOpGpioWrite, (int32_t)pin, (int32_t)val, 0, NULL, NULL, 0, NULL, 0, NULL);
 }
 
 int digitalRead(uint32_t pin) {
-    int32_t result = meshcore_ipc_call(MeshcoreIpcOpGpioRead, (int32_t)pin, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
+    int32_t result = mesh_ipc_call(MeshIpcOpGpioRead, (int32_t)pin, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
     return (result != 0) ? 1 : 0;
 }
 
@@ -114,23 +114,23 @@ long map(long x, long in_min, long in_max, long out_min, long out_max) {
 }
 
 /* ------------------------------------------------------------------------- *
- * Serial: MeshCore CDC interface bridged through the IPC rings
+ * Serial: mesh protocol CDC interface bridged through the IPC rings
  * ------------------------------------------------------------------------- */
 
 static int serial_peek_byte = -1;
 
 size_t MeshUsbSerial::write(uint8_t b) {
-    meshcore_ipc_serial_write(&b, 1);
+    mesh_ipc_serial_write(&b, 1);
     return 1;
 }
 
 size_t MeshUsbSerial::write(const uint8_t* buffer, size_t size) {
-    meshcore_ipc_serial_write(buffer, size);
+    mesh_ipc_serial_write(buffer, size);
     return size;
 }
 
 int MeshUsbSerial::available(void) {
-    return (int)(meshcore_ipc_serial_available() + ((serial_peek_byte >= 0) ? 1U : 0U));
+    return (int)(mesh_ipc_serial_available() + ((serial_peek_byte >= 0) ? 1U : 0U));
 }
 
 int MeshUsbSerial::read(void) {
@@ -139,12 +139,12 @@ int MeshUsbSerial::read(void) {
         serial_peek_byte = -1;
         return b;
     }
-    return meshcore_ipc_serial_read_byte();
+    return mesh_ipc_serial_read_byte();
 }
 
 int MeshUsbSerial::peek(void) {
     if(serial_peek_byte < 0) {
-        serial_peek_byte = meshcore_ipc_serial_read_byte();
+        serial_peek_byte = mesh_ipc_serial_read_byte();
     }
     return serial_peek_byte;
 }
@@ -184,7 +184,9 @@ static char* utoa_base(unsigned long v, char* buf, int base) {
 char* ltoa(long v, char* buf, int base) {
     if((v < 0) && (base == 10)) {
         buf[0] = '-';
-        return utoa_base((unsigned long)(-v), buf + 1, base);
+        /* unsigned magnitude avoids overflow on LONG_MIN */
+        utoa_base(0UL - (unsigned long)v, buf + 1, base);
+        return buf;
     }
     return utoa_base((unsigned long)v, buf, base);
 }
@@ -215,7 +217,7 @@ void noTone(uint32_t pin) {
 }
 
 void RP2040Class::reboot(void) {
-    meshcore_ipc_call(MeshcoreIpcOpSystemReboot, 0, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
+    mesh_ipc_call(MeshIpcOpSystemReboot, 0, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
     while(1) {
         __wfi();
     }

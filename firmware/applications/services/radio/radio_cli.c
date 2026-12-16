@@ -11,8 +11,7 @@
 #include "radio_bus.h"
 
 #include <cli/cli_command.h>
-#include <cli/cli_command_meshcore.h>
-#include <meshcore/meshcore.h>
+#include <mesh_backend/mesh_backend.h>
 
 #include <string.h>
 
@@ -46,8 +45,6 @@ void radio_cli_print_usage(void) {
     printf("  Put the radio into sleep mode; any radio command wakes it up\r\n");
     printf("radio diag\r\n");
     printf("  Dump GPIO levels and the last 16 SPI transfers, then re-initialize\r\n");
-    printf("radio meshcore on|off|status\r\n");
-    printf("  Enable/disable the MeshCore companion (same as the `meshcore` command)\r\n");
     printf("Numbers accept decimal, 0x<hex> and 0b<binary> forms\r\n");
 }
 
@@ -472,14 +469,9 @@ void radio_cli(PipeSide* pipe, FuriString* args, void* context) {
             break;
         }
 
-        if(furi_string_equal_str(subcommand, "meshcore")) {
-            cli_command_meshcore(pipe, args, NULL);
-            break;
-        }
-
-        if(meshcore_is_enabled()) {
-            printf("MeshCore is enabled; the modem is owned by MeshCore\r\n");
-            printf("Run `meshcore off` in the main CLI to return to direct radio control\r\n");
+        if(mesh_backend_is_active()) {
+            printf("A mesh protocol is active; the modem is owned by the mesh backend\r\n");
+            printf("Disable the active mesh protocol from the main CLI to return to direct radio control\r\n");
             break;
         }
 

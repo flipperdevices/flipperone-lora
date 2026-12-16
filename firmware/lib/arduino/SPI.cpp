@@ -1,7 +1,7 @@
 #include "SPI.h"
 
 /*
- * Minimal Arduino SPI facade for MeshCore sources.
+ * Minimal Arduino SPI facade for mesh protocol sources.
  *
  * Remains part of the minimal Arduino surface; the radio itself uses the
  * IPC SX1262 driver rather than SPI from core 1. The methods only track the

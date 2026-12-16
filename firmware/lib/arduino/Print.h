@@ -1,7 +1,7 @@
 /*
- * Minimal Arduino Print class for the MeshCore compatibility layer.
+ * Minimal Arduino Print class for the mesh protocol compatibility layer.
  *
- * Implements exactly the surface used by MeshCore (ConfigSerializer,
+ * Implements exactly the surface used by mesh protocol (ConfigSerializer,
  * Identity, Utils::printHex, MyMesh CLI rescue) plus what CayenneLPP references.
  */
 

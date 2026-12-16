@@ -1,5 +1,5 @@
 /*
- * Minimal Arduino SPI compatibility facade for MeshCore sources.
+ * Minimal Arduino SPI compatibility facade for mesh protocol sources.
  */
 
 #pragma once

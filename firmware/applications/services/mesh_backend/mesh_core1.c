@@ -1,10 +1,12 @@
 /*
- * Core 1 bootstrap and cross-core heap glue for the MeshCore companion.
+ * Generic core 1 runner for protocol apps (Arduino framework runtime)
+ * and cross-core heap glue.
  *
- * Core 0 keeps all USB, radio-module, filesystem and flash work; core 1 runs
- * the minimal Arduino shim and MeshCore, reaching core 0 through the IPC
- * API.  Both cores share the existing Furi heap from
- * corelibs/lib/furi/core/memmgr_heap.c instead of owning separate allocators.
+ * Core 0 mesh_backend owns USB, radio-module, filesystem and flash work;
+ * core 1 runs an Arduino compatibility layer and one registered protocol app
+ * (mesh protocol now, Meshtastic later), reaching core 0 through the IPC API.
+ * Both cores share the existing Furi heap from corelibs/lib/furi/core/memmgr_heap.c
+ * instead of owning separate allocators.
  *
  * The heap implementation is not multi-core aware: it suspends the FreeRTOS
  * scheduler around list mutations, and a hardware spinlock alone cannot stop
@@ -22,11 +24,12 @@
  *
  * The allocator code itself stays untouched in corelibs.  The core 1 stack
  * lives in normal SRAM (the SDK's default .stack1_dummy is in SCRATCH_X and
- * is too small for the MeshCore call graph).
+ * is too small for the protocol call graph).
  */
 
-#include "meshcore.h"
-#include "meshcore_ipc.h"
+#include <furi.h>
+#include "mesh_core1.h"
+#include "mesh_ipc.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -37,39 +40,47 @@
 #include <FreeRTOS.h>
 #include <task.h>
 
-void meshcore_app_run(void);
+#define MESH_CORE1_STACK_SIZE (24u * 1024u)
 
-#define MESHCORE_CORE1_STACK_SIZE (24u * 1024u)
-
-static uint32_t meshcore_core1_stack[MESHCORE_CORE1_STACK_SIZE / sizeof(uint32_t)]
+static uint32_t mesh_core1_stack[MESH_CORE1_STACK_SIZE / sizeof(uint32_t)]
     __attribute__((aligned(8)));
 
-static void meshcore_core1_entry(void) {
-    meshcore_app_run();
+static MeshBackendCore1Entry mesh_core1_entry_fn;
+
+static void mesh_core1_entry(void) {
+    /* Core 1 is a bare-metal participant: keep its interrupts masked so it
+     * can never enter a FreeRTOS handler installed for core 0. */
+    save_and_disable_interrupts();
+
+    MeshBackendCore1Entry entry = mesh_core1_entry_fn;
+    if(entry != NULL) {
+        entry();
+    }
 
     while(1) {
         __wfi();
     }
 }
 
-void meshcore_core1_launch(void) {
+void mesh_core1_launch(MeshBackendCore1Entry entry) {
+    mesh_core1_entry_fn = entry;
     multicore_fifo_drain();
-    meshcore_ipc_shared.core1_running = 1U;
-    meshcore_ipc_shared.core1_in_ipc = 0U;
-    meshcore_ipc_shared.flash_pause_req = 0U;
-    meshcore_ipc_shared.flash_pause_ack = 0U;
+    mesh_ipc_shared.core1_running = 1U;
+    mesh_ipc_shared.core1_in_ipc = 0U;
+    mesh_ipc_shared.flash_pause_req = 0U;
+    mesh_ipc_shared.flash_pause_ack = 0U;
     __dmb();
     multicore_launch_core1_with_stack(
-        meshcore_core1_entry, meshcore_core1_stack, sizeof(meshcore_core1_stack));
+        mesh_core1_entry, mesh_core1_stack, sizeof(mesh_core1_stack));
 }
 
-void meshcore_core1_reset(void) {
+void mesh_core1_reset(void) {
     multicore_reset_core1();
     multicore_fifo_drain();
-    meshcore_ipc_shared.core1_running = 0U;
-    meshcore_ipc_shared.core1_in_ipc = 0U;
-    meshcore_ipc_shared.flash_pause_req = 0U;
-    meshcore_ipc_shared.flash_pause_ack = 0U;
+    mesh_ipc_shared.core1_running = 0U;
+    mesh_ipc_shared.core1_in_ipc = 0U;
+    mesh_ipc_shared.flash_pause_req = 0U;
+    mesh_ipc_shared.flash_pause_ack = 0U;
     __dmb();
 }
 
@@ -81,40 +92,40 @@ void meshcore_core1_reset(void) {
  * its FreeRTOS scheduler/tracing calls with link wraps from this file.
  * ------------------------------------------------------------------------- */
 
-#define MESHCORE_HEAP_SPINLOCK_ID       PICO_SPINLOCK_ID_CLAIM_FREE_FIRST
-#define MESHCORE_HEAP_LOCK_OWNER_NONE   (0xFFFFFFFFu)
+#define MESH_HEAP_SPINLOCK_ID       PICO_SPINLOCK_ID_CLAIM_FREE_FIRST
+#define MESH_HEAP_LOCK_OWNER_NONE   (0xFFFFFFFFu)
 
-static volatile uint32_t meshcore_heap_lock_owner = MESHCORE_HEAP_LOCK_OWNER_NONE;
-static volatile uint32_t meshcore_heap_lock_depth;
+static volatile uint32_t mesh_heap_lock_owner = MESH_HEAP_LOCK_OWNER_NONE;
+static volatile uint32_t mesh_heap_lock_depth;
 
 /* Claim the lock during preinit, before any C++ global constructor or SDK
  * library can allocate from the heap and before any other dynamic spinlock
  * claim can pick this slot. */
-static void meshcore_heap_spinlock_claim(void) {
-    meshcore_heap_lock_owner = MESHCORE_HEAP_LOCK_OWNER_NONE;
-    meshcore_heap_lock_depth = 0U;
-    spin_lock_claim(MESHCORE_HEAP_SPINLOCK_ID);
+static void mesh_heap_spinlock_claim(void) {
+    mesh_heap_lock_owner = MESH_HEAP_LOCK_OWNER_NONE;
+    mesh_heap_lock_depth = 0U;
+    spin_lock_claim(MESH_HEAP_SPINLOCK_ID);
     __dmb();
 }
-PICO_RUNTIME_INIT_FUNC(meshcore_heap_spinlock_claim, "10000");
+PICO_RUNTIME_INIT_FUNC(mesh_heap_spinlock_claim, "10000");
 
-static inline void meshcore_heap_lock(void) {
+static inline void mesh_heap_lock(void) {
     const uint32_t core = get_core_num();
-    if(meshcore_heap_lock_owner == core) {
-        meshcore_heap_lock_depth = meshcore_heap_lock_depth + 1U;
+    if(mesh_heap_lock_owner == core) {
+        mesh_heap_lock_depth = mesh_heap_lock_depth + 1U;
         return;
     }
-    spin_lock_unsafe_blocking(spin_lock_instance(MESHCORE_HEAP_SPINLOCK_ID));
-    meshcore_heap_lock_owner = core;
-    meshcore_heap_lock_depth = 1U;
+    spin_lock_unsafe_blocking(spin_lock_instance(MESH_HEAP_SPINLOCK_ID));
+    mesh_heap_lock_owner = core;
+    mesh_heap_lock_depth = 1U;
 }
 
-static inline void meshcore_heap_unlock(void) {
-    const uint32_t depth = meshcore_heap_lock_depth - 1U;
-    meshcore_heap_lock_depth = depth;
+static inline void mesh_heap_unlock(void) {
+    const uint32_t depth = mesh_heap_lock_depth - 1U;
+    mesh_heap_lock_depth = depth;
     if(depth == 0U) {
-        meshcore_heap_lock_owner = MESHCORE_HEAP_LOCK_OWNER_NONE;
-        spin_unlock_unsafe(spin_lock_instance(MESHCORE_HEAP_SPINLOCK_ID));
+        mesh_heap_lock_owner = MESH_HEAP_LOCK_OWNER_NONE;
+        spin_unlock_unsafe(spin_lock_instance(MESH_HEAP_SPINLOCK_ID));
     }
 }
 
@@ -132,32 +143,32 @@ extern void __real_memmgr_heap_printf_free_blocks(void);
 void* __wrap_pvPortMalloc(size_t size) {
     if(get_core_num() == 0U) {
         __real_vTaskSuspendAll();
-        meshcore_heap_lock();
+        mesh_heap_lock();
         void* result = __real_pvPortMalloc(size);
-        meshcore_heap_unlock();
+        mesh_heap_unlock();
         (void)__real_xTaskResumeAll();
         return result;
     }
 
-    meshcore_heap_lock();
+    mesh_heap_lock();
     void* result = __real_pvPortMalloc(size);
-    meshcore_heap_unlock();
+    mesh_heap_unlock();
     return result;
 }
 
 void __wrap_vPortFree(void* ptr) {
     if(get_core_num() == 0U) {
         __real_vTaskSuspendAll();
-        meshcore_heap_lock();
+        mesh_heap_lock();
         __real_vPortFree(ptr);
-        meshcore_heap_unlock();
+        mesh_heap_unlock();
         (void)__real_xTaskResumeAll();
         return;
     }
 
-    meshcore_heap_lock();
+    mesh_heap_lock();
     __real_vPortFree(ptr);
-    meshcore_heap_unlock();
+    mesh_heap_unlock();
 }
 
 /* FreeRTOS scheduler primitives are valid only on core 0.  The non-preemptive
@@ -187,30 +198,30 @@ FuriThreadId __wrap_furi_thread_get_current_id(void) {
 size_t __wrap_memmgr_heap_get_max_free_block(void) {
     if(get_core_num() == 0U) {
         __real_vTaskSuspendAll();
-        meshcore_heap_lock();
+        mesh_heap_lock();
         size_t result = __real_memmgr_heap_get_max_free_block();
-        meshcore_heap_unlock();
+        mesh_heap_unlock();
         (void)__real_xTaskResumeAll();
         return result;
     }
 
-    meshcore_heap_lock();
+    mesh_heap_lock();
     size_t result = __real_memmgr_heap_get_max_free_block();
-    meshcore_heap_unlock();
+    mesh_heap_unlock();
     return result;
 }
 
 void __wrap_memmgr_heap_printf_free_blocks(void) {
     if(get_core_num() == 0U) {
         __real_vTaskSuspendAll();
-        meshcore_heap_lock();
+        mesh_heap_lock();
         __real_memmgr_heap_printf_free_blocks();
-        meshcore_heap_unlock();
+        mesh_heap_unlock();
         (void)__real_xTaskResumeAll();
         return;
     }
 
-    meshcore_heap_lock();
+    mesh_heap_lock();
     __real_memmgr_heap_printf_free_blocks();
-    meshcore_heap_unlock();
+    mesh_heap_unlock();
 }

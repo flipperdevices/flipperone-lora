@@ -1,5 +1,5 @@
 /*
- * Minimal Arduino Wire (I2C) stub for the MeshCore compatibility layer.
+ * Minimal Arduino Wire (I2C) stub for the mesh protocol compatibility layer.
  * The device has no I2C peripherals wired up yet; RTC auto-discovery is not
  * compiled (the wrapper uses VolatileRTCClock), so an empty bus that reports
  * 'no device' is all that is needed to satisfy any leftover references.

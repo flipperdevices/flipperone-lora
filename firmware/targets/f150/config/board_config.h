@@ -81,12 +81,12 @@
 #define BOARD_RADIO_FILTER_915_MAX_HZ (927500000UL)
 
 /* ---------------------------------------------------------------- */
-/* MeshCore filesystem flash window                                 */
+/* Mesh backend filesystem flash window                              */
 /* ---------------------------------------------------------------- */
 
 /**
- * Internal flash window reserved for the MeshCore companion littlefs.
+ * Internal flash window reserved for the mesh companion littlefs.
  * Fills the upper 1 MB of the 2 MB flash, above the firmware image.
  */
-#define MESHCORE_FS_FLASH_OFFSET (0x100000UL)
-#define MESHCORE_FS_FLASH_SIZE   (0x100000UL)
+#define MESH_FS_FLASH_OFFSET (0x100000UL)
+#define MESH_FS_FLASH_SIZE   (0x100000UL)

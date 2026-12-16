@@ -18,10 +18,10 @@ _Static_assert(MESH_LFS_BLOCK_SIZE == MESH_LFS_READ_SIZE * 16, "unexpected littl
 _Static_assert(sizeof(read_buf) >= MESH_LFS_CACHE_SIZE, "read_buffer must be >= cache_size");
 _Static_assert(sizeof(prog_buf) >= MESH_LFS_CACHE_SIZE, "prog_buffer must be >= cache_size");
 _Static_assert(sizeof(lookahead_buf) == MESH_LFS_LOOKAHEAD, "lookahead_buffer must match lookahead_size");
-_Static_assert((MESHCORE_FS_FLASH_OFFSET % FLASH_SECTOR_SIZE) == 0, "filesystem offset must be sector aligned");
-_Static_assert((MESHCORE_FS_FLASH_SIZE % FLASH_SECTOR_SIZE) == 0, "filesystem size must be sector aligned");
-_Static_assert(MESHCORE_FS_FLASH_OFFSET + MESHCORE_FS_FLASH_SIZE <= PICO_FLASH_SIZE_BYTES,
-               "MeshCore filesystem exceeds flash");
+_Static_assert((MESH_FS_FLASH_OFFSET % FLASH_SECTOR_SIZE) == 0, "filesystem offset must be sector aligned");
+_Static_assert((MESH_FS_FLASH_SIZE % FLASH_SECTOR_SIZE) == 0, "filesystem size must be sector aligned");
+_Static_assert(MESH_FS_FLASH_OFFSET + MESH_FS_FLASH_SIZE <= PICO_FLASH_SIZE_BYTES,
+               "mesh filesystem exceeds flash");
 
 typedef enum {
     LfsFlashOpProgram = 0,
@@ -51,7 +51,7 @@ static int lfs_flash_read(
     void* buffer,
     lfs_size_t size) {
     (void)c;
-    const uint8_t* source = (const uint8_t*)(XIP_BASE + MESHCORE_FS_FLASH_OFFSET +
+    const uint8_t* source = (const uint8_t*)(XIP_BASE + MESH_FS_FLASH_OFFSET +
                                              (block * MESH_LFS_BLOCK_SIZE) + off);
     memcpy(buffer, source, size);
     return LFS_ERR_OK;
@@ -66,7 +66,7 @@ static int lfs_flash_prog(
     (void)c;
     LfsFlashOp op = {
         .type = LfsFlashOpProgram,
-        .offset = MESHCORE_FS_FLASH_OFFSET + (block * MESH_LFS_BLOCK_SIZE) + off,
+        .offset = MESH_FS_FLASH_OFFSET + (block * MESH_LFS_BLOCK_SIZE) + off,
         .data = buffer,
         .size = size,
     };
@@ -78,7 +78,7 @@ static int lfs_flash_erase(const struct lfs_config* c, lfs_block_t block) {
     (void)c;
     LfsFlashOp op = {
         .type = LfsFlashOpErase,
-        .offset = MESHCORE_FS_FLASH_OFFSET + (block * MESH_LFS_BLOCK_SIZE),
+        .offset = MESH_FS_FLASH_OFFSET + (block * MESH_LFS_BLOCK_SIZE),
         .data = NULL,
         .size = MESH_LFS_BLOCK_SIZE,
     };

@@ -64,6 +64,7 @@ file(GLOB_RECURSE SOURCES
     "targets/${TARGET_HARDWARE}/furi_hal/*.c*"
     "targets/${TARGET_HARDWARE}/furi_bsp/*.c*"
     "lib/tusb/*.c*"
+    "lib/arduino/*.c*"
     "applications/*.c"
     "applications/main/*.c"
     "applications/services/*.c"
@@ -86,9 +87,9 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     USE_PRINTF
     USE_DBG_PRINTF
     PICO_USE_MALLOC_MUTEX=0
-    # Set PICO_FLASH_ASSUME_CORE1_SAFE=0: core 1 now runs MeshCore from XIP
-    # flash, so flash safety uses the coordinated core 1 pause implemented in
-    # applications/services/meshcore/meshcore_flash_safety.c instead.
+    # Set PICO_FLASH_ASSUME_CORE1_SAFE=0: core 1 runs mesh protocol code from
+    # XIP flash, so flash safety uses the coordinated core 1 pause implemented
+    # in applications/services/mesh_backend/mesh_flash_safety.c instead.
     PICO_FLASH_ASSUME_CORE1_SAFE=0
     #PICO_USE_SW_SPIN_LOCKS=0
 )
@@ -102,7 +103,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # Newlib reentrant allocators (_malloc_r and friends) and pico_malloc's
 # malloc/free/calloc/realloc wrappers all end up in the Furi heap through
 # pvPortMalloc/vPortFree.  Both cores share that single Furi heap; wrappers in
-# meshcore_core1.c serialize it with a hardware spinlock and skip FreeRTOS
+# mesh_core1.c serialize it with a hardware spinlock and skip FreeRTOS
 # scheduler calls on core 1.  The introspection entry points that walk the
 # free list take the same lock as alloc/free.
 target_link_options(${PROJECT_NAME} PRIVATE
@@ -126,7 +127,11 @@ pico_set_program_version(${PROJECT_NAME} "0.1")
 pico_enable_stdio_uart(${PROJECT_NAME} 0)
 pico_enable_stdio_usb(${PROJECT_NAME} 0)
 
-# MeshCore companion: submodules and the minimal Arduino shim
+# Mesh protocol backend and the generic Arduino compatibility shim
+set(MESH_BACKEND_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/mesh_backend)
+set(ARDUINO_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/arduino)
+
+# MeshCore protocol service: upstream submodule and its dependencies
 set(MESHCORE_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/meshcore)
 set(LITTLEFS_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/littlefs)
 set(CAYENNE_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/cayennelpp)
@@ -134,7 +139,6 @@ set(BASE64_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/base64)
 set(CRYPTO_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/crypto)
 
 set(MESHCORE_APP_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshcore/app)
-set(MESHCORE_SHIM_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshcore/shim)
 
 set(MESHCORE_COMPILE_DEFINITIONS
     RP2040_PLATFORM=1
@@ -170,7 +174,7 @@ set(MESHCORE_COMPILE_DEFINITIONS
 
 set(MESHCORE_INCLUDE_DIRS
     ${MESHCORE_APP_DIR}
-    ${MESHCORE_SHIM_DIR}
+    ${ARDUINO_DIR}
     ${MESHCORE_DIR}/src
     ${MESHCORE_DIR}/examples/companion_radio
     ${MESHCORE_DIR}/lib/ed25519
@@ -180,6 +184,7 @@ set(MESHCORE_INCLUDE_DIRS
     ${CRYPTO_DIR}/libraries/Crypto
     ${CMAKE_CURRENT_LIST_DIR}/targets/${TARGET_HARDWARE}/config
     ${CMAKE_CURRENT_LIST_DIR}/lib/drivers
+    ${CMAKE_CURRENT_LIST_DIR}/applications/services
     ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshcore
     ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib/furi
     ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib
@@ -232,7 +237,7 @@ set(MESHCORE_LIB_SOURCES
 
 # lfs.c needs the CRC32 callback declaration (LFS_CRC)
 set_property(SOURCE ${LITTLEFS_DIR}/lfs.c APPEND PROPERTY COMPILE_OPTIONS
-    "-include;${MESHCORE_SHIM_DIR}/lfs_crc_conf.h")
+    "-include;${ARDUINO_DIR}/lfs_crc_conf.h")
 
 add_library(meshcore_core STATIC ${MESHCORE_LIB_SOURCES})
 target_compile_definitions(meshcore_core PRIVATE ${MESHCORE_COMPILE_DEFINITIONS})
@@ -242,7 +247,7 @@ target_link_libraries(meshcore_core PRIVATE pico_stdlib hardware_spi hardware_gp
 
 # Glue code includes MeshCore headers that are not warning-clean under the
 # firmware's global -Werror.
-file(GLOB MESHCORE_GLUE_SOURCES ${MESHCORE_APP_DIR}/*.cpp ${MESHCORE_SHIM_DIR}/*.cpp)
+file(GLOB MESHCORE_GLUE_SOURCES ${MESHCORE_APP_DIR}/*.cpp)
 set_source_files_properties(${MESHCORE_GLUE_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE ${MESHCORE_COMPILE_DEFINITIONS})
@@ -252,6 +257,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/applications
     ${CMAKE_CURRENT_LIST_DIR}/applications/main
     ${CMAKE_CURRENT_LIST_DIR}/applications/services
+    ${ARDUINO_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/lib/toolbox
     ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib/furi
     ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib/version

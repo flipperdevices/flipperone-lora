@@ -2,7 +2,7 @@
  * Minimal ArduinoJson API stub.
  *
  * CayenneLPP (third-party, unmodified) pulls in ArduinoJson for its JSON
- * decode helpers.  The MeshCore companion node only ever *encodes* telemetry
+ * decode helpers.  The mesh protocol companion node only ever *encodes* telemetry
  * (CayenneLPP::add*), never decodes it, so this stub only has to satisfy the
  * compiler: every setter is a no-op, objects own nothing.
  */

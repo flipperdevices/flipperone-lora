@@ -1,4 +1,4 @@
-#include "meshcore_ipc.h"
+#include "mesh_ipc.h"
 
 #include <furi.h>
 #include <pico/multicore.h>
@@ -7,26 +7,26 @@
 #include <hardware/sync.h>
 #include <string.h>
 
-MeshcoreIpcShared meshcore_ipc_shared;
+MeshIpcShared mesh_ipc_shared;
 
-static uint32_t meshcore_ipc_seq;
+static uint32_t mesh_ipc_seq;
 
-void meshcore_ring_reset(MeshcoreIpcRing* ring) {
+void mesh_ipc_ring_reset(MeshIpcRing* ring) {
     furi_check(ring);
     ring->head = 0;
     ring->tail = 0;
 }
 
-uint32_t meshcore_ring_available(const MeshcoreIpcRing* ring) {
+uint32_t mesh_ipc_ring_available(const MeshIpcRing* ring) {
     return ring->head - ring->tail;
 }
 
-uint32_t meshcore_ring_space(const MeshcoreIpcRing* ring) {
-    return MESHCORE_IPC_RING_SIZE - meshcore_ring_available(ring);
+uint32_t mesh_ipc_ring_space(const MeshIpcRing* ring) {
+    return MESH_IPC_RING_SIZE - mesh_ipc_ring_available(ring);
 }
 
-uint32_t meshcore_ring_write(MeshcoreIpcRing* ring, const uint8_t* data, uint32_t len) {
-    uint32_t space = meshcore_ring_space(ring);
+uint32_t mesh_ipc_ring_write(MeshIpcRing* ring, const uint8_t* data, uint32_t len) {
+    uint32_t space = mesh_ipc_ring_space(ring);
     if(len > space) {
         len = space;
     }
@@ -36,15 +36,15 @@ uint32_t meshcore_ring_write(MeshcoreIpcRing* ring, const uint8_t* data, uint32_
 
     uint32_t head = ring->head;
     for(uint32_t i = 0; i < len; i++) {
-        ring->buf[(head + i) & (MESHCORE_IPC_RING_SIZE - 1U)] = data[i];
+        ring->buf[(head + i) & (MESH_IPC_RING_SIZE - 1U)] = data[i];
     }
     __dmb();
     ring->head = head + len;
     return len;
 }
 
-uint32_t meshcore_ring_read(MeshcoreIpcRing* ring, uint8_t* data, uint32_t len) {
-    uint32_t available = meshcore_ring_available(ring);
+uint32_t mesh_ipc_ring_read(MeshIpcRing* ring, uint8_t* data, uint32_t len) {
+    uint32_t available = mesh_ipc_ring_available(ring);
     if(len > available) {
         len = available;
     }
@@ -54,18 +54,18 @@ uint32_t meshcore_ring_read(MeshcoreIpcRing* ring, uint8_t* data, uint32_t len) 
 
     uint32_t tail = ring->tail;
     for(uint32_t i = 0; i < len; i++) {
-        data[i] = ring->buf[(tail + i) & (MESHCORE_IPC_RING_SIZE - 1U)];
+        data[i] = ring->buf[(tail + i) & (MESH_IPC_RING_SIZE - 1U)];
     }
     __dmb();
     ring->tail = tail + len;
     return len;
 }
 
-void meshcore_ipc_reset(void) {
-    MeshcoreIpcShared* shared = &meshcore_ipc_shared;
+void mesh_ipc_reset(void) {
+    MeshIpcShared* shared = &mesh_ipc_shared;
     memset(&shared->mailbox, 0, sizeof(shared->mailbox));
-    meshcore_ring_reset(&shared->h2m);
-    meshcore_ring_reset(&shared->m2h);
+    mesh_ipc_ring_reset(&shared->h2m);
+    mesh_ipc_ring_reset(&shared->m2h);
     shared->radio_irq_seq = 0;
     shared->core1_running = 0;
     shared->core1_in_ipc = 0;
@@ -75,16 +75,16 @@ void meshcore_ipc_reset(void) {
     shared->core1_error = 0;
     shared->core1_message[0] = '\0';
     __dmb();
-    meshcore_ipc_seq = 0;
+    mesh_ipc_seq = 0;
 }
 
 /*
  * Flash safety for core 1: while core 0 erases/programs flash, XIP is
- * disabled on the bus.  Core 1 normally runs MeshCore from XIP flash, so it
- * is parked in a RAM-resident spin loop; inside meshcore_ipc_call it only
+ * disabled on the bus.  Core 1 normally runs protocol code from XIP flash, so
+ * it is parked in a RAM-resident spin loop; inside mesh_ipc_call it only
  * executes RAM code and is already safe.
  */
-static void __attribute__((noinline)) __not_in_flash_func(meshcore_ram_copy)(
+static void __attribute__((noinline)) __not_in_flash_func(mesh_ipc_ram_copy)(
     uint8_t* dst,
     const uint8_t* src,
     uint32_t len) {
@@ -95,23 +95,23 @@ static void __attribute__((noinline)) __not_in_flash_func(meshcore_ram_copy)(
     }
 }
 
-static void __attribute__((noinline)) __not_in_flash_func(meshcore_core1_flash_pause_point)(void) {
-    if(meshcore_ipc_shared.flash_pause_req == 0U) {
+static void __attribute__((noinline)) __not_in_flash_func(mesh_core1_flash_pause_point)(void) {
+    if(mesh_ipc_shared.flash_pause_req == 0U) {
         return;
     }
-    meshcore_ipc_shared.flash_pause_ack = 1U;
+    mesh_ipc_shared.flash_pause_ack = 1U;
     __dmb();
     __sev();
-    while(meshcore_ipc_shared.flash_pause_req != 0U) {
+    while(mesh_ipc_shared.flash_pause_req != 0U) {
         __wfe();
     }
-    meshcore_ipc_shared.flash_pause_ack = 0U;
+    mesh_ipc_shared.flash_pause_ack = 0U;
     __dmb();
     __sev();
 }
 
-bool meshcore_flash_pause_core1(uint32_t timeout_ms) {
-    MeshcoreIpcShared* shared = &meshcore_ipc_shared;
+bool mesh_flash_pause_core1(uint32_t timeout_ms) {
+    MeshIpcShared* shared = &mesh_ipc_shared;
     if(shared->core1_running == 0U || shared->core1_in_ipc != 0U) {
         return true;
     }
@@ -143,8 +143,8 @@ bool meshcore_flash_pause_core1(uint32_t timeout_ms) {
     return true;
 }
 
-void meshcore_flash_resume_core1(void) {
-    MeshcoreIpcShared* shared = &meshcore_ipc_shared;
+void mesh_flash_resume_core1(void) {
+    MeshIpcShared* shared = &mesh_ipc_shared;
     if(shared->flash_pause_req == 0U) {
         return;
     }
@@ -157,7 +157,7 @@ void meshcore_flash_resume_core1(void) {
     }
 }
 
-int32_t __not_in_flash_func(meshcore_ipc_call)(
+int32_t __not_in_flash_func(mesh_ipc_call)(
     uint32_t op,
     int32_t arg0,
     int32_t arg1,
@@ -168,16 +168,16 @@ int32_t __not_in_flash_func(meshcore_ipc_call)(
     uint8_t* rdata,
     uint32_t rmax,
     uint32_t* rlen) {
-    MeshcoreIpcMailbox* mailbox = &meshcore_ipc_shared.mailbox;
+    MeshIpcMailbox* mailbox = &mesh_ipc_shared.mailbox;
 
-    meshcore_ipc_shared.core1_in_ipc = 1U;
+    mesh_ipc_shared.core1_in_ipc = 1U;
     __dmb();
 
-    if(wlen > MESHCORE_IPC_DATA_MAX) {
-        wlen = MESHCORE_IPC_DATA_MAX;
+    if(wlen > MESH_IPC_DATA_MAX) {
+        wlen = MESH_IPC_DATA_MAX;
     }
 
-    uint32_t seq = ++meshcore_ipc_seq;
+    uint32_t seq = ++mesh_ipc_seq;
 
     mailbox->op = op;
     mailbox->arg0 = arg0;
@@ -187,14 +187,14 @@ int32_t __not_in_flash_func(meshcore_ipc_call)(
     mailbox->path[0] = '\0';
     if(path != NULL) {
         size_t i = 0;
-        while((i + 1U < MESHCORE_IPC_PATH_MAX) && (path[i] != '\0')) {
+        while((i + 1U < MESH_IPC_PATH_MAX) && (path[i] != '\0')) {
             mailbox->path[i] = path[i];
             i++;
         }
         mailbox->path[i] = '\0';
     }
     if((wdata != NULL) && (wlen != 0U)) {
-        meshcore_ram_copy(mailbox->data, wdata, wlen);
+        mesh_ipc_ram_copy(mailbox->data, wdata, wlen);
     }
     mailbox->resp_len = 0;
     mailbox->result = 0;
@@ -202,7 +202,7 @@ int32_t __not_in_flash_func(meshcore_ipc_call)(
     mailbox->req_seq = seq;
     __dmb();
 
-    multicore_fifo_push_blocking_inline(MESHCORE_IPC_DOORBELL);
+    multicore_fifo_push_blocking_inline(MESH_IPC_DOORBELL);
 
     while(mailbox->resp_seq != seq) {
         __wfe();
@@ -218,20 +218,20 @@ int32_t __not_in_flash_func(meshcore_ipc_call)(
         if(n > rmax) {
             n = rmax;
         }
-        meshcore_ram_copy(rdata, mailbox->data, n);
+        mesh_ipc_ram_copy(rdata, mailbox->data, n);
     }
-    meshcore_ipc_shared.core1_in_ipc = 0U;
+    mesh_ipc_shared.core1_in_ipc = 0U;
     __dmb();
     return result;
 }
 
-void meshcore_ipc_serial_write(const uint8_t* data, size_t len) {
-    MeshcoreIpcRing* ring = &meshcore_ipc_shared.m2h;
+void mesh_ipc_serial_write(const uint8_t* data, size_t len) {
+    MeshIpcRing* ring = &mesh_ipc_shared.m2h;
     const uint8_t* p = data;
     size_t left = len;
 
     while(left > 0) {
-        uint32_t written = meshcore_ring_write(ring, p, (uint32_t)left);
+        uint32_t written = mesh_ipc_ring_write(ring, p, (uint32_t)left);
         p += written;
         left -= written;
         if(left > 0) {
@@ -239,23 +239,23 @@ void meshcore_ipc_serial_write(const uint8_t* data, size_t len) {
             for(uint32_t spin = 0; spin < 256U; spin++) {
                 __asm volatile("nop");
             }
-            meshcore_ipc_poll();
+            mesh_ipc_poll();
         }
     }
 }
 
-uint32_t meshcore_ipc_serial_available(void) {
-    return meshcore_ring_available(&meshcore_ipc_shared.h2m);
+uint32_t mesh_ipc_serial_available(void) {
+    return mesh_ipc_ring_available(&mesh_ipc_shared.h2m);
 }
 
-int meshcore_ipc_serial_read_byte(void) {
+int mesh_ipc_serial_read_byte(void) {
     uint8_t byte;
-    if(meshcore_ring_read(&meshcore_ipc_shared.h2m, &byte, 1) == 1U) {
+    if(mesh_ipc_ring_read(&mesh_ipc_shared.h2m, &byte, 1) == 1U) {
         return (int)byte;
     }
     return -1;
 }
 
-void meshcore_ipc_poll(void) {
-    meshcore_core1_flash_pause_point();
+void mesh_ipc_poll(void) {
+    mesh_core1_flash_pause_point();
 }

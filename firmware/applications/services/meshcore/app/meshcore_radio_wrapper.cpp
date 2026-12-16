@@ -1,11 +1,11 @@
 /**
  * @file meshcore_radio_wrapper.cpp
- * @brief MeshCore radio adapter: SX1262 operations over the MeshCore IPC mailbox
+ * @brief MeshCore radio adapter: SX1262 operations over the mesh backend IPC mailbox
  */
 #include "meshcore_radio_wrapper.h"
 
 #include "FlipperLoraModuleBoard.h"
-#include "meshcore_ipc.h"
+#include <mesh_backend/mesh_ipc.h>
 
 #include <Arduino.h>
 #include <sx1262/sx1262_regs.h>
@@ -31,7 +31,7 @@
 #define MESHCORE_SAMPLING_THRESHOLD     14
 
 static int32_t radio_ipc(
-    MeshcoreRadioOp op,
+    MeshRadioOp op,
     int32_t arg0 = 0,
     int32_t arg1 = 0,
     const uint8_t* wdata = NULL,
@@ -39,8 +39,8 @@ static int32_t radio_ipc(
     uint8_t* rdata = NULL,
     uint32_t rmax = 0,
     uint32_t* rlen = NULL) {
-    return meshcore_ipc_call(
-        MeshcoreIpcOpRadio, (int32_t)op, arg0, arg1, NULL, wdata, wlen, rdata, rmax, rlen);
+    return mesh_ipc_call(
+        MeshIpcOpRadio, (int32_t)op, arg0, arg1, NULL, wdata, wlen, rdata, rmax, rlen);
 }
 
 static uint16_t preambleLengthForSf(uint8_t sf) {
@@ -100,19 +100,40 @@ void FlipperLoraModuleWrapper::updateConfigCache() {
     _config_cache.lora.iq_inverted = false;
 }
 
-bool FlipperLoraModuleWrapper::sendConfigure() {
-    MeshcoreRadioParams params;
+static MeshRadioParams make_radio_params(
+    uint32_t frequency_hz,
+    uint32_t bandwidth_hz,
+    uint8_t sf,
+    uint8_t cr,
+    int8_t tx_power_dbm,
+    bool rx_boosted) {
+    MeshRadioParams params;
     memset(&params, 0, sizeof(params));
-    params.frequency_hz = (uint32_t)(_freq_mhz * 1000000.0f + 0.5f);
-    params.bandwidth_hz = (uint32_t)(_bw_khz * 1000.0f + 0.5f);
-    params.spreading_factor = _sf;
-    params.coding_rate = _cr;
-    params.tx_power_dbm = _tx_power;
-    params.rx_boosted_gain = _rx_boosted ? 1U : 0U;
-    params.preamble_symbols = (uint8_t)preambleLengthForSf(_sf);
+    params.frequency_hz = frequency_hz;
+    params.bandwidth_hz = bandwidth_hz;
+    params.spreading_factor = sf;
+    params.coding_rate = cr;
+    params.tx_power_dbm = tx_power_dbm;
+    params.rx_boosted_gain = rx_boosted ? 1U : 0U;
+    params.preamble_symbols = (uint8_t)preambleLengthForSf(sf);
     params.low_data_rate_optimize = 0;
+    params.sync_word = 0x12U; /* MeshCore private LoRa sync word */
+    params.crc_enabled = 1U;
+    params.implicit_header = 0U;
+    params.iq_inverted = 0U;
+    return params;
+}
+
+bool FlipperLoraModuleWrapper::sendConfigure() {
+    MeshRadioParams params = make_radio_params(
+        (uint32_t)(_freq_mhz * 1000000.0f + 0.5f),
+        (uint32_t)(_bw_khz * 1000.0f + 0.5f),
+        _sf,
+        _cr,
+        _tx_power,
+        _rx_boosted);
     int32_t status = radio_ipc(
-        MeshcoreRadioOpConfigure, 0, 0, (const uint8_t*)&params, sizeof(params), NULL, 0, NULL);
+        MeshRadioOpConfigure, 0, 0, (const uint8_t*)&params, sizeof(params), NULL, 0, NULL);
     return status == (int32_t)Sx1262StatusOk;
 }
 
@@ -148,29 +169,26 @@ void FlipperLoraModuleWrapper::calcPacketMillis(
 }
 
 bool FlipperLoraModuleWrapper::hwInit() {
-    MeshcoreRadioParams params;
-    memset(&params, 0, sizeof(params));
-    params.frequency_hz = (uint32_t)(_freq_mhz * 1000000.0f + 0.5f);
-    params.bandwidth_hz = (uint32_t)(_bw_khz * 1000.0f + 0.5f);
-    params.spreading_factor = _sf;
-    params.coding_rate = _cr;
-    params.tx_power_dbm = _tx_power;
-    params.rx_boosted_gain = _rx_boosted ? 1U : 0U;
-    params.preamble_symbols = (uint8_t)preambleLengthForSf(_sf);
-    params.low_data_rate_optimize = 0;
+    MeshRadioParams params = make_radio_params(
+        (uint32_t)(_freq_mhz * 1000000.0f + 0.5f),
+        (uint32_t)(_bw_khz * 1000.0f + 0.5f),
+        _sf,
+        _cr,
+        _tx_power,
+        _rx_boosted);
 
     int32_t status = radio_ipc(
-        MeshcoreRadioOpInit, 0, 0, (const uint8_t*)&params, sizeof(params), NULL, 0, NULL);
+        MeshRadioOpInit, 0, 0, (const uint8_t*)&params, sizeof(params), NULL, 0, NULL);
     if(status == (int32_t)Sx1262StatusOk) {
         _state = StateIdle;
-        _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+        _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
         return true;
     }
     return false;
 }
 
 void FlipperLoraModuleWrapper::powerOff() {
-    (void)radio_ipc(MeshcoreRadioOpSleep, 0, 0);
+    (void)radio_ipc(MeshRadioOpSleep, 0, 0);
 }
 
 void FlipperLoraModuleWrapper::begin() {
@@ -184,11 +202,11 @@ void FlipperLoraModuleWrapper::begin() {
     _cad_enabled = false;
     _num_floor_samples = 0;
     _floor_sample_sum = 0;
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::pollDio() {
-    uint32_t seq = meshcore_ipc_shared.radio_irq_seq;
+    uint32_t seq = mesh_ipc_shared.radio_irq_seq;
     if(seq != _irq_seq_seen) {
         _irq_seq_seen = seq;
         _state |= StateIntReady;
@@ -196,18 +214,18 @@ void FlipperLoraModuleWrapper::pollDio() {
 }
 
 void FlipperLoraModuleWrapper::idle() {
-    (void)radio_ipc(MeshcoreRadioOpStandby, 0, 0);
+    (void)radio_ipc(MeshRadioOpStandby, 0, 0);
     _state = StateIdle;
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::startRecv() {
-    int32_t status = radio_ipc(MeshcoreRadioOpStartRx, 0, 0);
+    int32_t status = radio_ipc(MeshRadioOpStartRx, 0, 0);
     if(status == (int32_t)Sx1262StatusOk) {
         _state = StateRx;
         _header_seen = false;
         _activity_at = 0;
-        _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+        _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
     } else {
         _state = StateIdle;
     }
@@ -218,10 +236,10 @@ int FlipperLoraModuleWrapper::recvRaw(uint8_t* bytes, int sz) {
 
     pollDio();
     if((_state & StateIntReady) != 0U) {
-        MeshcoreRadioRxPacket packet;
+        MeshRadioRxPacket packet;
         uint32_t response_len = 0;
         int32_t status = radio_ipc(
-            MeshcoreRadioOpReadPacket,
+            MeshRadioOpReadPacket,
             0,
             0,
             NULL,
@@ -235,8 +253,8 @@ int FlipperLoraModuleWrapper::recvRaw(uint8_t* bytes, int sz) {
                 if(packet_len > sz) {
                     packet_len = sz;
                 }
-                bool bad_crc = (packet.flags & MESHCORE_RADIO_RX_CRC_ERROR) != 0U ||
-                               (packet.flags & MESHCORE_RADIO_RX_HAS_CRC) == 0U;
+                bool bad_crc = (packet.flags & MESH_RADIO_RX_CRC_ERROR) != 0U ||
+                               (packet.flags & MESH_RADIO_RX_HAS_CRC) == 0U;
                 if(bad_crc) {
                     len = 0;
                     _n_recv_errors++;
@@ -271,10 +289,10 @@ bool FlipperLoraModuleWrapper::startSendRaw(const uint8_t* bytes, int len) {
         _board->onBeforeTransmit();
     }
     int32_t status = radio_ipc(
-        MeshcoreRadioOpStartTx, 0, 0, bytes, (uint32_t)((len > 0) ? len : 0), NULL, 0, NULL);
+        MeshRadioOpStartTx, 0, 0, bytes, (uint32_t)((len > 0) ? len : 0), NULL, 0, NULL);
     if(status == (int32_t)Sx1262StatusOk) {
         _state = StateTxWait;
-        _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+        _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
         return true;
     }
     idle();
@@ -295,24 +313,24 @@ bool FlipperLoraModuleWrapper::isSendComplete() {
 }
 
 void FlipperLoraModuleWrapper::onSendFinished() {
-    (void)radio_ipc(MeshcoreRadioOpFinishTx, 0, 0);
+    (void)radio_ipc(MeshRadioOpFinishTx, 0, 0);
     if(_board != NULL) {
         _board->onAfterTransmit();
     }
     _state = StateIdle;
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 float FlipperLoraModuleWrapper::getCurrentRSSI() {
     float rssi = 0.0f;
     uint32_t rlen = 0;
     int32_t status = radio_ipc(
-        MeshcoreRadioOpGetRssiInst, 0, 0, NULL, 0, (uint8_t*)&rssi, sizeof(rssi), &rlen);
+        MeshRadioOpGetRssiInst, 0, 0, NULL, 0, (uint8_t*)&rssi, sizeof(rssi), &rlen);
     return (status == (int32_t)Sx1262StatusOk && rlen == sizeof(rssi)) ? rssi : 0.0f;
 }
 
 bool FlipperLoraModuleWrapper::isReceivingPacket() {
-    int32_t irq_value = radio_ipc(MeshcoreRadioOpGetIrq, 0, 0);
+    int32_t irq_value = radio_ipc(MeshRadioOpGetIrq, 0, 0);
     if(irq_value < 0) {
         return false;
     }
@@ -324,7 +342,7 @@ bool FlipperLoraModuleWrapper::isReceivingPacket() {
 
     if(header_error) {
         (void)radio_ipc(
-            MeshcoreRadioOpClearIrq,
+            MeshRadioOpClearIrq,
             SX1262_IRQ_PREAMBLE_DETECTED | SX1262_IRQ_HEADER_VALID | SX1262_IRQ_HEADER_ERROR |
                 SX1262_IRQ_SYNC_WORD_VALID,
             0);
@@ -344,7 +362,7 @@ bool FlipperLoraModuleWrapper::isReceivingPacket() {
         }
         if((now - _activity_at) > _max_payload_ms) {
             (void)radio_ipc(
-                MeshcoreRadioOpClearIrq,
+                MeshRadioOpClearIrq,
                 SX1262_IRQ_PREAMBLE_DETECTED | SX1262_IRQ_HEADER_VALID | SX1262_IRQ_HEADER_ERROR |
                     SX1262_IRQ_SYNC_WORD_VALID,
                 0);
@@ -359,7 +377,7 @@ bool FlipperLoraModuleWrapper::isReceivingPacket() {
             _activity_at = now;
         }
         if((now - _activity_at) > _preamble_ms) {
-            (void)radio_ipc(MeshcoreRadioOpClearIrq, SX1262_IRQ_PREAMBLE_DETECTED, 0);
+            (void)radio_ipc(MeshRadioOpClearIrq, SX1262_IRQ_PREAMBLE_DETECTED, 0);
             _activity_at = 0;
             return false;
         }
@@ -378,7 +396,7 @@ bool FlipperLoraModuleWrapper::isChannelActive() {
         uint8_t detected = 0;
         uint32_t rlen = 0;
         int32_t status = radio_ipc(
-            MeshcoreRadioOpScanChannel, 0, 0, NULL, 0, &detected, sizeof(detected), &rlen);
+            MeshRadioOpScanChannel, 0, 0, NULL, 0, &detected, sizeof(detected), &rlen);
         _state = StateIdle;
         startRecv();
         if(status != (int32_t)Sx1262StatusOk || detected != 0U) {
@@ -427,8 +445,8 @@ void FlipperLoraModuleWrapper::triggerNoiseFloorCalibrate(int threshold) {
 }
 
 void FlipperLoraModuleWrapper::doResetAGC() {
-    (void)radio_ipc(MeshcoreRadioOpReset, 0, 0);
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    (void)radio_ipc(MeshRadioOpReset, 0, 0);
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::resetAGC() {
@@ -456,7 +474,7 @@ void FlipperLoraModuleWrapper::setParams(float freq, float bw, uint8_t sf, uint8
         _board->setCarrierFrequency(freq);
     }
     _state = StateIdle;
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::setTxPower(int8_t dbm) {
@@ -464,7 +482,7 @@ void FlipperLoraModuleWrapper::setTxPower(int8_t dbm) {
     updateConfigCache();
     sendConfigure();
     _state = StateIdle;
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 bool FlipperLoraModuleWrapper::setRxBoostedGainMode(bool en) {
@@ -472,7 +490,7 @@ bool FlipperLoraModuleWrapper::setRxBoostedGainMode(bool en) {
     updateConfigCache();
     bool ok = sendConfigure();
     _state = StateIdle;
-    _irq_seq_seen = meshcore_ipc_shared.radio_irq_seq;
+    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
     return ok;
 }
 
@@ -484,7 +502,7 @@ uint32_t FlipperLoraModuleWrapper::getRngSeed() {
     uint8_t bytes[4] = {0};
     uint32_t rlen = 0;
     int32_t result =
-        radio_ipc(MeshcoreRadioOpRandom, 4, 0, NULL, 0, bytes, sizeof(bytes), &rlen);
+        radio_ipc(MeshRadioOpRandom, 4, 0, NULL, 0, bytes, sizeof(bytes), &rlen);
     if(result != 4 || rlen != sizeof(bytes)) {
         return 0;
     }
@@ -506,7 +524,7 @@ void FlipperLoraModuleWrapper::randomBytes(uint8_t* dest, size_t sz) {
         }
         uint32_t rlen = 0;
         int32_t result = radio_ipc(
-            MeshcoreRadioOpRandom,
+            MeshRadioOpRandom,
             (int32_t)chunk,
             0,
             NULL,

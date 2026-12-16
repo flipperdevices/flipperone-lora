@@ -104,7 +104,7 @@ uint8_t const desc_configuration[] = {
     TUD_CDC_DESCRIPTOR(ITF_NUM_CDC1_COM, 5, CDC1_NOTIFICATION_EP_NUM, 64, CDC1_DATA_OUT_EP_NUM, CDC1_DATA_IN_EP_NUM, 64),
 #endif
 #if (CFG_TUD_CDC >= 3)
-    // Interface 4 + 5: MeshCore companion console
+    // Interface 4 + 5: mesh companion console
     TUD_CDC_DESCRIPTOR(ITF_NUM_CDC2_COM, 6, CDC2_NOTIFICATION_EP_NUM, 64, CDC2_DATA_OUT_EP_NUM, CDC2_DATA_IN_EP_NUM, 64),
 #endif
 };
@@ -133,7 +133,7 @@ char const* usbd_desc_str[] = {
     "flip_one_radio", // 3: Serials will use unique ID if possible
     "Radio Modem RPC", // 4: Interface descriptor for CDC0 (protobuf RPC)
     "Radio Modem CLI", // 5: Interface descriptor for CDC1 (CLI)
-    "MeshCore Console", // 6: Interface descriptor for CDC2 (MeshCore companion)
+    "Mesh Console", // 6: Interface descriptor for CDC2 (mesh companion)
 };
 
 const uint16_t* tud_descriptor_string_cb(uint8_t index, __unused uint16_t langid) {

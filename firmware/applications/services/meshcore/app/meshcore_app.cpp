@@ -4,8 +4,8 @@
  *
  * The C++ object graph (DataStore, MyMesh, serial interfaces) is constructed
  * on core 0 before core 1 is launched.  Every hardware access goes through the
- * MeshCore IPC API to core 0; both cores share the single Furi heap protected
- * by a hardware spinlock (see meshcore_core1.c).
+ * mesh backend IPC API to core 0; both cores share the single Furi heap
+ * protected by a hardware spinlock (see mesh_backend/mesh_core1.c).
  */
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -17,7 +17,7 @@
 #include "DataStore.h"
 #include "MyMesh.h"
 #include "target.h"
-#include "meshcore_ipc.h"
+#include <mesh_backend/mesh_ipc.h>
 
 #include "hardware/sync.h"
 
@@ -39,14 +39,14 @@ static MeshApp* mesh_app;
 
 static void meshcore_app_report_error(const char* message) {
     size_t len = strlen(message);
-    if(len >= sizeof(meshcore_ipc_shared.core1_message)) {
-        len = sizeof(meshcore_ipc_shared.core1_message) - 1;
+    if(len >= sizeof(mesh_ipc_shared.core1_message)) {
+        len = sizeof(mesh_ipc_shared.core1_message) - 1;
     }
-    memcpy(meshcore_ipc_shared.core1_message, message, len);
-    meshcore_ipc_shared.core1_message[len] = '\0';
-    meshcore_ipc_shared.core1_error = 1;
+    memcpy(mesh_ipc_shared.core1_message, message, len);
+    mesh_ipc_shared.core1_message[len] = '\0';
+    mesh_ipc_shared.core1_error = 1;
     __dmb();
-    meshcore_ipc_call(MeshcoreIpcOpCore1Error, 0, 0, 0, message, NULL, 0, NULL, 0, NULL);
+    mesh_ipc_call(MeshIpcOpCore1Error, 0, 0, 0, message, NULL, 0, NULL, 0, NULL);
 }
 
 extern "C" bool meshcore_app_prepare(void) {
@@ -58,10 +58,6 @@ extern "C" bool meshcore_app_prepare(void) {
 }
 
 extern "C" void meshcore_app_run(void) {
-    /* Core 1 is a bare-metal participant: keep its interrupts masked so it
-     * can never enter a FreeRTOS handler installed for core 0. */
-    save_and_disable_interrupts();
-
     if(mesh_app == NULL) {
         meshcore_app_report_error("MeshCore app not prepared");
         while(1) {
@@ -99,17 +95,17 @@ extern "C" void meshcore_app_run(void) {
     sensors.begin();
     board.onBootComplete();
 
-    meshcore_ipc_shared.core1_ready = 1;
+    mesh_ipc_shared.core1_ready = 1;
     __dmb();
-    meshcore_ipc_call(MeshcoreIpcOpCore1Ready, 0, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
+    mesh_ipc_call(MeshIpcOpCore1Ready, 0, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
 
     while(1) {
-        meshcore_ipc_poll();
+        mesh_ipc_poll();
         mesh_app->mesh.loop();
         mesh_app->interface_manager.loop();
         sensors.loop();
         rtc_clock.tick();
-        meshcore_ipc_poll();
+        mesh_ipc_poll();
     }
 }
 
@@ -118,6 +114,6 @@ extern "C" void meshcore_app_cleanup(void) {
         delete mesh_app;
         mesh_app = NULL;
     }
-    meshcore_ipc_shared.core1_ready = 0;
+    mesh_ipc_shared.core1_ready = 0;
     __dmb();
 }

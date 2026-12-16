@@ -16,12 +16,14 @@ in `lib/drivers`.
 - Three USB CDC interfaces:
   - **RPC port** - protobuf RPC for host interaction
   - **CLI port** - command line interface for debugging
-  - **MeshCore Console** - MeshCore companion protocol console
-- Optional MeshCore companion: unmodified MeshCore (`firmware/lib/meshcore`)
-  runs on core 1 over a minimal Arduino compatibility layer; core 0 keeps USB,
-  the SX1262 and the filesystem and serves core 1 through an IPC API. Enable
-  and disable it from the CLI with `meshcore on` / `meshcore off`; while it is
-  enabled direct modem, GPIO and RPC operations are unavailable
+  - **Mesh Console** - mesh protocol companion console (CDC 2)
+- Multi-protocol mesh backend: core 1 can run one protocol at a time on the
+  shared second core (currently MeshCore, later Meshtastic) over a small
+  Arduino compatibility shim and an inter-core IPC bridge; core 0 keeps USB,
+  the SX1262 and the filesystem and serves core 1 through the IPC API.
+  Enable and disable MeshCore from the CLI with `meshcore on` / `meshcore off`;
+  while a mesh protocol is enabled direct modem, GPIO and RPC operations are
+  unavailable
 - Transparent radio bridge, payload data 1..255 bytes, as-is
 - Full SX1262 control: LoRa (SF5-12, BW 7.8-500 kHz, CR 4/5-4/8, LDRO,
   sync word, CRC, IQ, implicit header) and GFSK (bit rate, deviation,
@@ -98,8 +100,11 @@ firmware/
       rpc_handlers.c request handlers, periodic statistics push
       rpc_codec.c    protobuf <-> driver structure conversion
     cli/           CLI shell service, CDC 1
-    meshcore/      MeshCore companion: core 1 bootstrap, IPC mailbox and rings,
-                   core 0 FS/radio side, minimal Arduino shim
+    mesh_backend/  protocol-agnostic second-core runtime: IPC mailbox + rings,
+                   core 1 bootstrap and Arduino runtime setup, core 0 radio/
+                   GPIO/flash/FS servers, flash safety
+    meshcore/      MeshCore protocol service: core 1 app wiring (MyMesh, board
+                   adapter, Arduino glue) exposed through MeshBackendApp
     radio/         radio service: owns the SX1262, state machine, events
       radio.c        service thread, command dispatch, interrupt entry
       radio_tx.c     Tx queue and transmission results
@@ -111,6 +116,8 @@ firmware/
       radio_cli*.c   `radio` command: dispatch, parameters, parsing
     notification/  status LED: solid while transmitting, a short blink on RX
   lib/
+    arduino/         minimal Arduino compatibility shim (Arduino.h, Print/Stream/
+                     Serial, SPI/Wire stubs, FS/LittleFS, littlefs flash port)
     drivers/sx1262/  SX1262 driver (transport agnostic, unit tested on device)
       sx1262.c          lifecycle and pure helpers
       sx1262_io.c       SPI command, register and buffer access
@@ -140,10 +147,13 @@ Threads and data flow:
 - CLI `radio` command uses the same radio service API.
 - `NotificationSrv` blinks the TX LED on receive and lights it while
   packets are being transmitted.
-- `MeshcoreSrv` owns the third CDC port and the core 0 side of the MeshCore
-  IPC. On `meshcore on` it hands the radio over, starts core 1 and serves
-  core 1 requests for GPIO/SPI (SX1262), the littlefs flash window and life
-  cycle events; `meshcore off` stops core 1, closes the filesystem and
+- `MeshBackendSrv` is protocol-agnostic: it owns the core 0 side of the IPC
+  (radio/GPIO/flash/FS servers, flash safety), the second-core bootstrap with
+  the Arduino runtime, and the protocol registry (`MeshBackendApp` descriptors).
+  A protocol service registers its `prepare`/`run`/`cleanup` callbacks; the
+  currently implemented app is MeshCore (`meshcore_service_app`). Starting an
+  app resets the IPC, hands the radio over, starts core 1 and serves core 1
+  requests; stopping it runs `cleanup`, parks core 1, closes the filesystem and
   returns the modem to the radio service.
 
 ## RPC protocol
@@ -195,17 +205,15 @@ radio regs read <addr> [len]        - read radio registers
 radio regs write <addr> <hex>       - write radio registers
 radio reset | radio sleep
 radio diag                          - dump GPIO levels and the last SPI transfers
-radio meshcore on|off|status        - same as the `meshcore` command
-meshcore on|off|status              - start/stop the MeshCore companion, show state
+meshcore on|off|status              - start/stop the MeshCore protocol, show state
 bootloader                          - reboot to USB bootloader (BOOTSEL)
-gpio <pin> [0|1]                    - debug GPIO access (blocked while MeshCore is on)
+gpio <pin> [0|1]                    - debug GPIO access (blocked while a mesh protocol is on)
 ```
 
-While the MeshCore companion is enabled, direct modem commands (`radio ...`),
-`gpio` and all RPC requests except `ping`, `get_device_info`,
-`set_stats_period` and `bootloader` are rejected; `meshcore off` returns the
-modem to direct control. The MeshCore console is the third CDC interface
-(`MeshCore Console`).
+While a mesh protocol is enabled, direct modem commands (`radio ...`), `gpio`
+and all RPC requests except `ping`, `get_device_info`, `set_stats_period` and
+`bootloader` are rejected; disabling the protocol returns the modem to direct
+control. The mesh companion console is the third CDC interface (`Mesh Console`).
 
 `radio set` parameter names (run `radio set` without arguments for the full
 one-line-per-parameter list with descriptions): common `modem <lora|fsk>`,
@@ -298,42 +306,89 @@ hop cost roughly a millisecond instead.
 a host can verify the hop order per received packet. `radio fhss` in the CLI
 prints the schedule and the live engine state.
 
-## MeshCore companion
+## Mesh protocol services
 
-The MeshCore companion is the official upstream MeshCore submodule at
-`firmware/lib/meshcore`, pinned to the `companion-v1.19.0` release, together
-with its dependencies as submodules (`firmware/lib/littlefs`,
-`firmware/lib/cayennelpp`, `firmware/lib/base64`, `firmware/lib/crypto`).
-RadioLib is not used: the MeshCore radio adapter talks to our own SX1262
-driver on core 0 over the IPC API.  None of the MeshCore/dependency sources
-are patched; all adaptation lives in
-`firmware/applications/services/meshcore/`.
+The modem is a multi-protocol design: raw modem mode is the default direct
+radio service; MeshCore (and in the future Meshtastic) is a protocol service
+layered on the shared second-core runtime. Protocol sources are unmodified
+git submodules; all adaptation is outside them, in a service under
+`firmware/applications/services/<protocol>/` plus the shared
+`firmware/applications/services/mesh_backend/` and
+`firmware/lib/arduino/`.
 
-- **Core 1** runs the minimal Arduino compatibility layer and MeshCore:
-  `Arduino.h`, `Print`/`Stream`/`Serial`, littlefs `FS`/`File`. The C++ object
-  graph (`DataStore`, `MyMesh`, serial interfaces) is constructed on core 0
-  before core 1 starts. Core 1 has no allocator of its own: both cores share
-  the single Furi heap, with its existing allocator (`memmgr_heap.c`) executed
-  on either core under one hardware spinlock; scheduler-only calls made by the
-  allocator are skipped on core 1 by thin link-wrap shims.
-- **Core 0** keeps the USB CDCs, the SX1262 driver (SPI, GPIO, DIO1, receive
-  front-end) and the flash. Core 1 talks to it through a synchronous
-  shared-mailbox IPC plus two lock-free SPSC rings for the MeshCore CDC
-  console. The radio adapter on core 1 sends MeshCore radio operations
-  (configure, start Rx/Tx, read packet, IRQ status, RSSI, CAD) to the SX1262
-  driver on core 0; the DIO1 edge is forwarded through a shared sequence
-  counter that core 1 checks.
-- **Filesystem** is a 1 MB littlefs partition at flash offset `0x100000`
-  (`MESHCORE_FS_FLASH_OFFSET`/`MESHCORE_FS_FLASH_SIZE` in
+### Mesh backend
+
+`mesh_backend` is the protocol-agnostic core 0 side:
+
+- `mesh_ipc.{c,h}` defines the IPC transport between the cores: a shared
+  mailbox (`mesh_ipc_call`, request/response with sequence numbers) and two
+  SPSC rings for the protocol console (USB CDC 2 <-> core 1). Naming is strict:
+  **IPC** is only inter-core; **RPC** is only the USB protobuf protocol.
+- `mesh_backend.{c,h}` owns the lifecycle and the `MeshBackendApp` descriptor
+  (`name`, `fs_root`, `uses_radio`, `prepare`, `run`, `cleanup`). Starting an
+  app resets the IPC and filesystem root, hands the radio over to the backend,
+  calls `prepare`, launches core 1 and reports readiness; stopping runs
+  `cleanup`, parks core 1, closes the filesystem and restores direct radio
+  access.
+- `mesh_core1.{c,h}` is the generic "run on core 1 with the Arduino runtime"
+  launcher: it claims the shared heap spinlock, masks interrupts in the core 1
+  entry, installs the Arduino tick hooks and calls the app's `run` callback
+  inside `mesh_arduino_runtime_loop()`. `mesh_arduino_runtime_loop()` lives in
+  `lib/arduino/Arduino.cpp`; `mesh_backend` has no protocol-specific includes.
+- `mesh_radio_server.c`, `mesh_gpio_server.c`, `mesh_fs_server.cpp` and
+  `mesh_flash_safety.c` implement the core 0 IPC operations for the SX1262,
+  GPIO, littlefs and XIP-safe flash access. The radio server drives our own
+  SX1262 driver, never RadioLib.
+
+### MeshCore service
+
+The MeshCore service is the protocol-specific core 1 payload:
+
+- Upstream MeshCore is the official `meshcore-dev/MeshCore` submodule at
+  `firmware/lib/meshcore`, pinned to `companion-v1.19.0`, with its dependencies
+  as submodules (`littlefs`, `cayennelpp`, `base64`, `crypto`).
+- `applications/services/meshcore/app/` contains the unmodified-source glue:
+  `meshcore_app.cpp` constructs `DataStore`/`MyMesh`, the board adapter
+  `FlipperLoraModuleBoard` and radio wrapper `MeshcoreRadioWrapper` talk to the
+  backend IPC radio service, and `meshcore_service.c` exports
+  `meshcore_service_app` as a `MeshBackendApp` with `.fs_root = "/meshcore"`.
+  MeshCore therefore sees the shared littlefs partition rooted at `/meshcore`:
+  its `/prefs.json` etc. live in `/meshcore/` inside the partition.
+- `lib/arduino/` is the minimal Arduino compatibility layer used by any
+  protocol service: `Arduino.h`, `Print`/`Stream`/`Serial`, `SPI`/`Wire`
+  stubs, `FS`/`LittleFS` backed by the core 0 FS IPC server, and the littlefs
+  flash port hooks on core 0.
+- `MeshBackendSrv` is a single core 0 service; protocol code is not linked
+  into core 0 paths except through the registered app descriptor.
+
+### Core 1 and shared heap
+
+Core 1 has no allocator of its own: both cores share the single Furi heap,
+with its existing allocator (`memmgr_heap.c`) executed on either core under
+one hardware spinlock; scheduler-only calls made by the allocator are skipped
+on core 1 by thin link-wrap shims in `mesh_backend/mesh_core1.c`. There is a
+TODO there: the proper fix is to make the Furi heap multi-core aware in
+corelibs.
+
+### Filesystem and flash safety
+
+- **Filesystem** is a single 1 MB littlefs partition at flash offset `0x100000`
+  (`MESH_FS_FLASH_OFFSET`/`MESH_FS_FLASH_SIZE` in
   `targets/f150/config/board_config.h`), filling the upper half of the 2 MB
-  flash. Only core 0 executes littlefs and flash operations; core 1 calls them
-  over the FS IPC.
+  flash. All core 1 protocol apps share this partition, but each
+  `MeshBackendApp` specifies its own `fs_root` (for example `/meshcore` now,
+  `/meshtastic` later; `NULL` or `/` means the partition root). The core 0 FS
+  server maps every app-visible path under that root, creates the root
+  directory on `LittleFS.begin()`, rejects `..` traversal, and scopes
+  `LittleFS.format()` to the app's own subtree so one protocol cannot see,
+  modify or erase another's files. Only core 0 executes littlefs and flash
+  operations; core 1 calls them over the FS IPC.
 - **Flash safety**: the firmware executes from XIP flash, so core 0 parks
   core 1 in a RAM-resident wait loop before erasing/programming flash (or
   uses the RAM-only IPC wait when core 1 is already blocked in an IPC call).
-- Use `meshcore on` / `meshcore off` / `meshcore status` in the main CLI
-  (also available as `radio meshcore ...`). The third CDC port carries the
-  MeshCore companion protocol while enabled.
+- Use `meshcore on` / `meshcore off` / `meshcore status` in the main CLI.
+  The third CDC port (`Mesh Console`) carries the companion protocol while
+  enabled.
 
 ## Building
 
@@ -360,7 +415,12 @@ unit_tests
 
 The CLI command runs every suite — COBS, CRC-16, framing, the SX1262 driver
 against a mock SPI bus, the hop sequence, the board transmit window, the
-receive filter choice and the protobuf roundtrips — and prints a summary:
+receive filter choice, the protobuf roundtrips, the mesh IPC transport
+(`mesh_ipc.h`), the Arduino shim (print/string/streams/Serial/bus stubs) and
+end-to-end second-core execution through the mesh backend (core 1 app launch,
+IPC ping, shared heap, Arduino `millis`/`delay`, littlefs `FS` over IPC with
+file/dir operations, per-app root mapping/isolation and scoped `format()`) —
+and prints a summary:
 
 ```
 cobs_roundtrip_short()
