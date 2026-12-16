@@ -32,6 +32,21 @@ int32_t mesh_fs_ipc_path(uint32_t op, const char* path) {
     return result;
 }
 
+int32_t mesh_fs_ipc_rename(const char* from, const char* to) {
+    if((from == NULL) || (to == NULL)) {
+        return -1;
+    }
+    size_t len = strlen(to);
+    if(len + 1U > MESH_FS_IPC_DATA_MAX) {
+        return -1;
+    }
+    uint32_t rlen = 0;
+    int32_t result = mesh_fs_ipc_exec(
+        MeshFsOpRename, 0, 0, from, (const uint8_t*)to, (uint32_t)len + 1U, NULL, 0, &rlen);
+    mesh_fs_ipc_last_resp_len = rlen;
+    return result;
+}
+
 int32_t mesh_fs_ipc_write_op(uint32_t op, int32_t arg0, const void* buf, uint32_t len) {
     const uint8_t* wbuf = buf;
     uint32_t done = 0;

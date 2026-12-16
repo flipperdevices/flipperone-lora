@@ -151,9 +151,21 @@ bool core1_run_fs_test(void) {
         }
     }
 
-    if(!LittleFS.remove("/unittest.tmp")) {
+    if(!LittleFS.rename("/unittest.tmp", "/unittest_moved.tmp")) {
         ok = false;
-        test_fs_stage = 16;
+        test_fs_stage = 30;
+    }
+    if(LittleFS.exists("/unittest.tmp") || !LittleFS.exists("/unittest_moved.tmp")) {
+        ok = false;
+        test_fs_stage = 31;
+    }
+    if(!LittleFS.remove("/unittest_moved.tmp")) {
+        ok = false;
+        test_fs_stage = 32;
+    }
+    if(LittleFS.exists("/unittest_moved.tmp")) {
+        ok = false;
+        test_fs_stage = 33;
     }
     if(!LittleFS.remove("/unittest_dir/sub")) {
         ok = false;
@@ -176,6 +188,7 @@ bool core1_run_fs_test(void) {
 
     /* Best-effort cleanup even when an earlier check failed. */
     (void)LittleFS.remove("/unittest.tmp");
+    (void)LittleFS.remove("/unittest_moved.tmp");
     (void)LittleFS.remove("/unittest_dir/sub");
     (void)LittleFS.remove("/unittest_dir");
 
@@ -281,6 +294,7 @@ void cleanup_root_fixture(void) {
     (void)LittleFS.remove("/unittest/mapped_marker.tmp");
     (void)LittleFS.remove("/unittest/inside.txt");
     (void)LittleFS.remove("/unittest/unittest.tmp");
+    (void)LittleFS.remove("/unittest/unittest_moved.tmp");
     (void)LittleFS.remove("/unittest/unittest_dir/sub");
     (void)LittleFS.remove("/unittest/unittest_dir");
     (void)LittleFS.remove("/outside.txt");

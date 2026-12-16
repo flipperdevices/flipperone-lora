@@ -3,7 +3,7 @@
  * @brief Core 0 backend service shared by mesh protocol implementations
  *
  * The mesh backend owns the core 1 IPC transport, the SX1262 radio server,
- * the littlefs server, board GPIO IPC, flash safety, the core 1 Arduino
+ * the littlefs server, flash safety, the core 1 Arduino
  * runtime runner and the third USB CDC console.  Protocol services (MeshCore
  * today, Meshtastic later) provide a MeshBackendApp descriptor with their
  * core 0 prepare/cleanup hooks, core 1 entry point and per-app filesystem root

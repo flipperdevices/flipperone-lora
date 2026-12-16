@@ -14,14 +14,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-class FlipperLoraModuleBoard;
-
 class FlipperLoraModuleWrapper : public mesh::Radio {
 public:
-    explicit FlipperLoraModuleWrapper(FlipperLoraModuleBoard& board);
+    FlipperLoraModuleWrapper();
 
     /** Reset and configure the SX1262 through core 0 (called from radio_init) */
     bool hwInit();
+
+    /** Radio interrupt entry called from the core 1 SIO FIFO ISR */
+    void onDioIrq();
 
     /** mesh::Radio */
     void begin() override;
@@ -64,7 +65,6 @@ private:
         StateRx = 1,
         StateTxWait = 3,
         StateTxDone = 4,
-        StateIntReady = 16,
     };
 
     static void calcPacketMillis(
@@ -78,7 +78,7 @@ private:
 
     void updateConfigCache();
     bool sendConfigure();
-    void pollDio();
+    bool takeIrqPending();
     void idle();
     void startRecv();
     bool isReceivingPacket();
@@ -87,9 +87,8 @@ private:
     float packetScoreInt(float snr, int sf, int packet_len);
     void doResetAGC();
 
-    FlipperLoraModuleBoard* _board;
-
     uint8_t _state;
+    volatile uint8_t _irq_pending;
     uint32_t _n_recv;
     uint32_t _n_sent;
     uint32_t _n_recv_errors;
@@ -111,7 +110,6 @@ private:
     uint32_t _max_payload_ms;
     uint32_t _activity_at;
     bool _header_seen;
-    uint32_t _irq_seq_seen;
 
     float _last_rssi;
     float _last_snr;

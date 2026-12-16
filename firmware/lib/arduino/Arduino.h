@@ -16,6 +16,7 @@
 #include <string.h>
 #include <math.h>
 #include <string>
+#include <type_traits>
 
 #include "Print.h"
 #include "Stream.h"
@@ -47,7 +48,7 @@ typedef unsigned int word;
 #define INPUT_PULLUP   2u
 #define INPUT_PULLDOWN 3u
 
-/** interrupt trigger modes (see attachInterrupt) */
+/** Arduino interrupt trigger mode constants (kept for upstream headers) */
 #define CHANGE  1u
 #define FALLING 2u
 #define RISING  3u
@@ -56,6 +57,9 @@ typedef unsigned int word;
 class RP2040Class {
 public:
     void reboot(void);
+    uint32_t getFreeHeap(void);
+    uint32_t getTotalHeap(void);
+    uint32_t hwrand32(void);
 };
 extern RP2040Class rp2040;
 
@@ -83,18 +87,41 @@ typedef const char* PGM_P;
 typedef uint32_t PinMode;
 typedef int PinStatus;
 
-#ifndef min
-#define min(a, b) (((a) < (b)) ? (a) : (b))
-#endif
-#ifndef max
-#define max(a, b) (((a) > (b)) ? (a) : (b))
-#endif
-#ifndef abs
-#define abs(x) (((x) > 0) ? (x) : -(x))
-#endif
+/* BSD-style integer aliases used by some Meshtastic sources. */
+typedef uint8_t u_int8_t;
+typedef uint16_t u_int16_t;
+typedef uint32_t u_int32_t;
+typedef uint64_t u_int64_t;
+
+/* Arduino-style min/max/abs helpers.  Kept as overloads rather than macros
+ * because the Meshtastic/RadioLib sources include the C++ standard library
+ * headers after Arduino.h. */
+template <typename T, typename U>
+constexpr auto min(T a, U b) {
+    return (a < b) ? a : b;
+}
+template <typename T, typename U>
+constexpr auto max(T a, U b) {
+    return (a > b) ? a : b;
+}
+inline int abs(int v) {
+    return (v < 0) ? -v : v;
+}
 #define constrain(amt, low, high) (((amt) < (low)) ? (low) : (((amt) > (high)) ? (high) : (amt)))
 
 #define PI 3.1415926535897932384626433832795
+#define DEG_TO_RAD 0.017453292519943295769236907684886
+#define RAD_TO_DEG 57.295779513082320876798154814105
+#define radians(deg) ((deg) * DEG_TO_RAD)
+#define degrees(rad) ((rad) * RAD_TO_DEG)
+#define sq(x) ((x) * (x))
+#define bitRead(value, bit) (((value) >> (bit)) & 0x01)
+#define bitSet(value, bit) ((value) |= (1UL << (bit)))
+#define bitClear(value, bit) ((value) &= ~(1UL << (bit)))
+#define bitWrite(value, bit, bitvalue) ((bitvalue) ? bitSet(value, bit) : bitClear(value, bit))
+#define lowByte(w) ((uint8_t)((w) & 0xff))
+#define highByte(w) ((uint8_t)((w) >> 8))
+#define snprintf_P snprintf
 
 /* ------------------------------------------------------------------------- *
  * Time
@@ -124,8 +151,8 @@ void pinMode(uint32_t pin, uint32_t mode);
 void digitalWrite(uint32_t pin, uint32_t val);
 int digitalRead(uint32_t pin);
 
-void attachInterrupt(uint32_t pin, voidFuncPtr handler, uint32_t mode);
-void detachInterrupt(uint32_t pin);
+void attachRadioInterrupt(voidFuncPtr handler);
+void detachRadioInterrupt(void);
 #define digitalPinToInterrupt(pin) (pin)
 
 /* unimplemented Arduino peripherals */
@@ -155,6 +182,26 @@ public:
     String(const char* s)
         : _s(s ? s : "") {
     }
+    String(const std::string& s)
+        : _s(s) {
+    }
+    String(char c)
+        : _s(1, c) {
+    }
+    template <
+        typename T,
+        typename = std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, char>>>
+    String(T v) {
+        char buf[40];
+        if constexpr(std::is_floating_point_v<T>) {
+            snprintf(buf, sizeof(buf), "%f", (double)v);
+        } else if constexpr(std::is_signed_v<T>) {
+            snprintf(buf, sizeof(buf), "%lld", (long long)v);
+        } else {
+            snprintf(buf, sizeof(buf), "%llu", (unsigned long long)v);
+        }
+        _s = buf;
+    }
     String(const String& other) = default;
     String(String&& other) = default;
 
@@ -177,6 +224,12 @@ public:
     void reserve(size_t n) {
         _s.reserve(n);
     }
+    char charAt(size_t i) const {
+        return (i < _s.size()) ? _s[i] : '\0';
+    }
+    char operator[](size_t i) const {
+        return charAt(i);
+    }
 
     bool operator==(const String& o) const {
         return _s == o._s;
@@ -190,6 +243,29 @@ public:
     bool operator!=(const char* o) const {
         return !(*this == o);
     }
+    bool operator<(const String& o) const {
+        return _s < o._s;
+    }
+    bool equals(const String& o) const {
+        return _s == o._s;
+    }
+    bool equals(const char* o) const {
+        return _s == (o ? o : "");
+    }
+    bool equalsIgnoreCase(const String& o) const {
+        if(_s.size() != o._s.size()) {
+            return false;
+        }
+        for(size_t i = 0; i < _s.size(); i++) {
+            if(tolower((unsigned char)_s[i]) != tolower((unsigned char)o._s[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    int compareTo(const String& o) const {
+        return _s.compare(o._s);
+    }
 
     String operator+(const String& o) const {
         String r;
@@ -201,14 +277,19 @@ public:
         r._s = _s + (o ? o : "");
         return r;
     }
+    String operator+(char c) const {
+        String r = *this;
+        r._s += c;
+        return r;
+    }
 
     /* String + numeric (AVR String sum helper semantics) */
-    template <typename T>
+    template <
+        typename T,
+        typename = std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, char>>>
     String operator+(T v) const {
-        char buf[24];
-        snprintf(buf, sizeof(buf), "%ld", (long)v);
-        String r;
-        r._s = _s + buf;
+        String r = *this;
+        r += String(v);
         return r;
     }
 
@@ -223,6 +304,115 @@ public:
     String& operator+=(char c) {
         _s += c;
         return *this;
+    }
+    template <
+        typename T,
+        typename = std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, char>>>
+    String& operator+=(T v) {
+        _s += String(v)._s;
+        return *this;
+    }
+
+    bool startsWith(const String& prefix) const {
+        return _s.rfind(prefix._s, 0) == 0;
+    }
+    bool startsWith(const char* prefix) const {
+        return startsWith(String(prefix));
+    }
+    bool endsWith(const String& suffix) const {
+        if(suffix._s.size() > _s.size()) {
+            return false;
+        }
+        return _s.compare(_s.size() - suffix._s.size(), suffix._s.size(), suffix._s) == 0;
+    }
+    bool endsWith(const char* suffix) const {
+        return endsWith(String(suffix));
+    }
+    int indexOf(char ch, size_t from = 0) const {
+        size_t p = _s.find(ch, from);
+        return (p == std::string::npos) ? -1 : (int)p;
+    }
+    int indexOf(const char* needle, size_t from = 0) const {
+        if(needle == NULL) {
+            return -1;
+        }
+        size_t p = _s.find(needle, from);
+        return (p == std::string::npos) ? -1 : (int)p;
+    }
+    int indexOf(const String& needle, size_t from = 0) const {
+        return indexOf(needle._s.c_str(), from);
+    }
+    int lastIndexOf(char ch) const {
+        size_t p = _s.rfind(ch);
+        return (p == std::string::npos) ? -1 : (int)p;
+    }
+    String substring(size_t beginIndex) const {
+        if(beginIndex >= _s.size()) {
+            return String();
+        }
+        return String(_s.substr(beginIndex));
+    }
+    String substring(size_t beginIndex, size_t endIndex) const {
+        if(beginIndex >= _s.size() || endIndex <= beginIndex) {
+            return String();
+        }
+        if(endIndex > _s.size()) {
+            endIndex = _s.size();
+        }
+        return String(_s.substr(beginIndex, endIndex - beginIndex));
+    }
+    void trim() {
+        size_t a = 0;
+        while((a < _s.size()) && isspace((unsigned char)_s[a])) {
+            a++;
+        }
+        size_t b = _s.size();
+        while((b > a) && isspace((unsigned char)_s[b - 1])) {
+            b--;
+        }
+        _s = _s.substr(a, b - a);
+    }
+    void toLowerCase() {
+        for(char& c : _s) {
+            c = (char)tolower((unsigned char)c);
+        }
+    }
+    void toUpperCase() {
+        for(char& c : _s) {
+            c = (char)toupper((unsigned char)c);
+        }
+    }
+    long toInt() const {
+        return strtol(_s.c_str(), NULL, 10);
+    }
+    float toFloat() const {
+        return (float)atof(_s.c_str());
+    }
+    double toDouble() const {
+        return atof(_s.c_str());
+    }
+    void remove(size_t index) {
+        if(index < _s.size()) {
+            _s.erase(index);
+        }
+    }
+    void remove(size_t index, size_t count) {
+        if(index < _s.size()) {
+            _s.erase(index, count);
+        }
+    }
+    void replace(const String& find, const String& replace) {
+        if(find._s.empty()) {
+            return;
+        }
+        size_t pos = 0;
+        while((pos = _s.find(find._s, pos)) != std::string::npos) {
+            _s.replace(pos, find._s.size(), replace._s);
+            pos += replace._s.size();
+        }
+    }
+    void replace(const char* find, const char* repl) {
+        replace(String(find), String(repl));
     }
 
 private:
@@ -248,6 +438,15 @@ public:
     int peek(void) override;
 
     void flush(void) override;
+    void begin(unsigned long baud = 115200) {
+        (void)baud;
+    }
+    explicit operator bool() const {
+        return true;
+    }
+    int availableForWrite(void) {
+        return 512;
+    }
 
     using Print::write;
 };

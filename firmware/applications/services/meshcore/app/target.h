@@ -8,22 +8,6 @@
  */
 #pragma once
 
-/* Radio pins: must be visible before any MeshCore / board header */
-#ifndef P_LORA_NSS
-#define P_LORA_NSS    13
-#define P_LORA_SCLK   10
-#define P_LORA_MOSI   11
-#define P_LORA_MISO   12
-#define P_LORA_DIO_1  5
-#define P_LORA_BUSY   4
-#define P_LORA_RESET  2
-#define P_LORA_FE_EN  6
-#define P_LORA_LNA_EN 7
-#define P_LORA_FILTER_A 9
-#define P_LORA_FILTER_B 8
-#define P_LORA_TX_LED 15
-#endif
-
 /* SX1262 module configuration (matches the Flipper LoRa Module variant) */
 #ifndef SX126X_DIO2_AS_RF_SWITCH
 #define SX126X_DIO2_AS_RF_SWITCH true

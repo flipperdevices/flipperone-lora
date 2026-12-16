@@ -194,8 +194,8 @@ static void radio_service_cmd_external_enter(RadioService* instance, RadioComman
     }
 
     /* stop every radio-service activity before handing the chip over: the
-     * companion reinitializes it through the reset line and drives SPI and the
-     * front-end itself */
+     * companion reinitializes it through the reset line and uses the shared
+     * radio_frontend owner for the receive front-end */
     radio_service_clear_activity(instance);
     furi_timer_stop(instance->noise_timer);
     sx1262_standby(instance->radio);
@@ -204,6 +204,9 @@ static void radio_service_cmd_external_enter(RadioService* instance, RadioComman
     instance->dio1_hook = command->external.hook;
     instance->dio1_hook_context = command->external.context;
     instance->external_mode = true;
+    /* DIO1 stays owned by the core 0 radio service; in external mode its
+     * callback forwards the edge to the mesh radio server hook, which pushes
+     * a radio event token into the core 0 -> core 1 SIO FIFO. */
     command->status = Sx1262StatusOk;
 }
 
@@ -225,9 +228,8 @@ static void radio_service_cmd_external_exit(RadioService* instance, RadioCommand
         status = radio_service_apply_to_chip(instance, &instance->config);
         if(status == Sx1262StatusOk) {
             radio_frontend_set_frequency(instance->config.frequency);
-            /* External protocol drove the front-end pins directly: re-apply the cached
-             * mode even when it did not change, so the lines leave the state
-             * the protocol left behind */
+            /* External mode uses the same radio_frontend owner; re-apply the
+             * cached modes and clear activity so the lines return to idle. */
             RadioFrontendState state;
             radio_frontend_get_state(&state);
             radio_frontend_set_fe_mode(state.fe_mode);

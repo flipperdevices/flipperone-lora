@@ -13,17 +13,21 @@ in `lib/drivers`.
 
 ## Features
 
-- Three USB CDC interfaces:
-  - **RPC port** - protobuf RPC for host interaction
-  - **CLI port** - command line interface for debugging
-  - **Mesh Console** - mesh protocol companion console (CDC 2)
+- Three USB CDC interfaces, each with interface string descriptors for the
+  control interface, data interface and interface association:
+  - **Radio Modem RPC** (+ `Radio Modem RPC Data`) - protobuf RPC for host interaction
+  - **Radio Modem CLI** (+ `Radio Modem CLI Data`) - command line interface for debugging
+  - **Mesh Console** (+ `Mesh Console Data`) - mesh protocol companion console (CDC 2)
 - Multi-protocol mesh backend: core 1 can run one protocol at a time on the
-  shared second core (currently MeshCore, later Meshtastic) over a small
-  Arduino compatibility shim and an inter-core IPC bridge; core 0 keeps USB,
-  the SX1262 and the filesystem and serves core 1 through the IPC API.
-  Enable and disable MeshCore from the CLI with `meshcore on` / `meshcore off`;
-  while a mesh protocol is enabled direct modem, GPIO and RPC operations are
-  unavailable
+  shared second core (MeshCore or Meshtastic) over a small Arduino
+  compatibility shim and an inter-core IPC bridge; core 0 keeps USB, the
+  SX1262 and the filesystem and serves core 1 through the IPC API.
+  Switch the modem mode with `mode raw|meshcore|meshtastic` (`mode` with no
+  argument prints the current mode); the selected mode is stored in the
+  device settings file `/settings.conf` on the shared littlefs partition and
+  restored after a reboot (including the reboot Meshtastic performs after
+  applying settings). While a mesh protocol is enabled direct modem, GPIO and
+  RPC operations are unavailable
 - Transparent radio bridge, payload data 1..255 bytes, as-is
 - Full SX1262 control: LoRa (SF5-12, BW 7.8-500 kHz, CR 4/5-4/8, LDRO,
   sync word, CRC, IQ, implicit header) and GFSK (bit rate, deviation,
@@ -61,6 +65,14 @@ in `lib/drivers`.
 RP2350 (RP2354 module) + SX1262, 1.8 V TCXO powered from DIO3. The chip drives
 the TX enable itself over DIO2; the receive path belongs to the board: a power
 line for the front-end, an LNA, and two band filters behind two select lines.
+
+The pin assignments live in `targets/f150/furi_hal/furi_hal_resources_pins.c`:
+the `GpioPin` objects there are used on core 0 by `radio_frontend` and
+`mesh_radio_server` (front-end, TX LED, SPI and DIO1). Core 1 protocol code has
+no pin mappings: MeshCore's `target.h` defines none, Meshtastic's `variant.h`
+maps upstream's `LORA_*`/`SX126X_*` names to a "not connected" sentinel, and
+`lib/arduino/Arduino.{h,cpp}` stays board-agnostic (no pin numbers, LED/analog
+aliases or virtual front-end pins).
 
 | Signal | GPIO |
 | --- | --- |
@@ -102,9 +114,11 @@ firmware/
     cli/           CLI shell service, CDC 1
     mesh_backend/  protocol-agnostic second-core runtime: IPC mailbox + rings,
                    core 1 bootstrap and Arduino runtime setup, core 0 radio/
-                   GPIO/flash/FS servers, flash safety
+                   flash/FS servers, flash safety
     meshcore/      MeshCore protocol service: core 1 app wiring (MyMesh, board
                    adapter, Arduino glue) exposed through MeshBackendApp
+    meshtastic/    Meshtastic protocol service: core 1 glue over the official
+                   Meshtastic firmware submodule (headless RP2350 variant)
     radio/         radio service: owns the SX1262, state machine, events
       radio.c        service thread, command dispatch, interrupt entry
       radio_tx.c     Tx queue and transmission results
@@ -117,13 +131,16 @@ firmware/
     notification/  status LED: solid while transmitting, a short blink on RX
   lib/
     arduino/         minimal Arduino compatibility shim (Arduino.h, Print/Stream/
-                     Serial, SPI/Wire stubs, FS/LittleFS, littlefs flash port)
+                     Serial, SPI stub, Wire, FS/LittleFS, littlefs flash
+                     port, CRC32 and display stubs)
     drivers/sx1262/  SX1262 driver (transport agnostic, unit tested on device)
       sx1262.c          lifecycle and pure helpers
       sx1262_io.c       SPI command, register and buffer access
       sx1262_config.c   validation and the Set*Config command sequence
       sx1262_packet.c   Tx/Rx entry points, packet status, standby/sleep
     meshcore/  MeshCore submodule (unmodified), littlefs and its deps
+    meshtastic/  Meshtastic firmware submodule (unmodified, v2.7.26)
+    ArduinoThread/  Meshtastic dependency submodule (unmodified)
     framing/         COBS + CRC16 stream framing for the RPC port
     nanopb/          nanopb runtime (submodule)
     cli/ containers/ toolbox/ corelibs/ freertos/   framework libraries
@@ -148,13 +165,14 @@ Threads and data flow:
 - `NotificationSrv` blinks the TX LED on receive and lights it while
   packets are being transmitted.
 - `MeshBackendSrv` is protocol-agnostic: it owns the core 0 side of the IPC
-  (radio/GPIO/flash/FS servers, flash safety), the second-core bootstrap with
+  (radio/flash/FS servers, flash safety), the second-core bootstrap with
   the Arduino runtime, and the protocol registry (`MeshBackendApp` descriptors).
-  A protocol service registers its `prepare`/`run`/`cleanup` callbacks; the
-  currently implemented app is MeshCore (`meshcore_service_app`). Starting an
-  app resets the IPC, hands the radio over, starts core 1 and serves core 1
-  requests; stopping it runs `cleanup`, parks core 1, closes the filesystem and
-  returns the modem to the radio service.
+  A protocol service registers its `prepare`/`run`/`cleanup` callbacks;
+  MeshCore (`meshcore_service_app`) and Meshtastic (`meshtastic_service_app`)
+  are the implemented apps. Starting an app resets the IPC, hands the radio
+  over, starts core 1 and serves core 1 requests; stopping it runs `cleanup`,
+  parks core 1, closes the filesystem and returns the modem to the radio
+  service.
 
 ## RPC protocol
 
@@ -205,7 +223,7 @@ radio regs read <addr> [len]        - read radio registers
 radio regs write <addr> <hex>       - write radio registers
 radio reset | radio sleep
 radio diag                          - dump GPIO levels and the last SPI transfers
-meshcore on|off|status              - start/stop the MeshCore protocol, show state
+mode [raw|meshcore|meshtastic]    - switch modem mode, show current state
 bootloader                          - reboot to USB bootloader (BOOTSEL)
 gpio <pin> [0|1]                    - debug GPIO access (blocked while a mesh protocol is on)
 ```
@@ -309,9 +327,9 @@ prints the schedule and the live engine state.
 ## Mesh protocol services
 
 The modem is a multi-protocol design: raw modem mode is the default direct
-radio service; MeshCore (and in the future Meshtastic) is a protocol service
-layered on the shared second-core runtime. Protocol sources are unmodified
-git submodules; all adaptation is outside them, in a service under
+radio service; MeshCore and Meshtastic are protocol services layered on the
+shared second-core runtime. Protocol sources are unmodified git submodules;
+all adaptation is outside them, in a service under
 `firmware/applications/services/<protocol>/` plus the shared
 `firmware/applications/services/mesh_backend/` and
 `firmware/lib/arduino/`.
@@ -331,14 +349,20 @@ git submodules; all adaptation is outside them, in a service under
   `cleanup`, parks core 1, closes the filesystem and restores direct radio
   access.
 - `mesh_core1.{c,h}` is the generic "run on core 1 with the Arduino runtime"
-  launcher: it claims the shared heap spinlock, masks interrupts in the core 1
-  entry, installs the Arduino tick hooks and calls the app's `run` callback
-  inside `mesh_arduino_runtime_loop()`. `mesh_arduino_runtime_loop()` lives in
-  `lib/arduino/Arduino.cpp`; `mesh_backend` has no protocol-specific includes.
-- `mesh_radio_server.c`, `mesh_gpio_server.c`, `mesh_fs_server.cpp` and
+  launcher: it claims the shared heap spinlock and calls the app's `run`
+  callback; each protocol's `run` owns its Arduino `loop`/dispatch cycle.
+  Core 1 runs the app bare metal; its only hardware interrupt is `SIO_IRQ_FIFO`
+  for the radio event callback, and control requests use the shared mailbox.
+  `mesh_backend` has no protocol-specific includes.
+- `mesh_radio_server.c`, `mesh_fs_server.cpp` and
   `mesh_flash_safety.c` implement the core 0 IPC operations for the SX1262,
-  GPIO, littlefs and XIP-safe flash access. The radio server drives our own
-  SX1262 driver, never RadioLib.
+  littlefs and XIP-safe flash access. The radio server drives our own
+  SX1262 driver; both MeshCore and Meshtastic use it through the high-level
+  `MeshIpcOpRadio` operations; radio events reach core 1 through the
+  core 0 -> core 1 SIO FIFO interrupt and `attachRadioInterrupt()`. Core 1 has no GPIO IPC or pin mappings: the
+  Arduino `pinMode`/`digitalWrite`/`digitalRead` entry points compile as
+  no-ops, and the receive front-end / TX LED are driven on core 0 by
+  `radio_frontend` and the radio server.
 
 ### MeshCore service
 
@@ -361,6 +385,65 @@ The MeshCore service is the protocol-specific core 1 payload:
 - `MeshBackendSrv` is a single core 0 service; protocol code is not linked
   into core 0 paths except through the registered app descriptor.
 
+### Meshtastic service
+
+The Meshtastic service uses the official `meshtastic/firmware` release as an
+unmodified submodule at `firmware/lib/meshtastic`, pinned to
+`v2.7.26.54e0d8d`, together with its pinned dependency `ArduinoThread`
+(`firmware/lib/ArduinoThread`). RadioLib is not a submodule or a dependency:
+the upstream radio adapter calls a small RadioLib-compatible facade in
+`applications/services/meshtastic/radio_shim/` which maps those calls to the
+same core 0 `MeshIpcOpRadio` operations used by MeshCore.
+The firmware is built as the `meshtastic_core` static library with only the
+headless RP2350 core enabled (no screen, GPS, I2C, Bluetooth, Wi-Fi, MQTT,
+telemetry sensors or optional modules); admin, node info, routing and text
+message modules remain available for serial configuration and messaging.
+
+- `applications/services/meshtastic/app/variant.h` and `architecture.h` define
+  the Flipper LoRa Module variant. Core 1 has no pin mappings: the SX1262 SPI
+  bus, DIO1 and the receive front-end / TX LED live on core 0, so `variant.h`
+  maps upstream's `LORA_*` / `SX126X_*` names to a not-connected sentinel and
+  leaves `SX126X_RXEN`/`SX126X_TXEN` undefined (no RF switch driven from core 1).
+  Board wiring is only in the target HAL resource pins
+  (`targets/f150/furi_hal/furi_hal_resources_pins.c`) and driven on core 0 by
+  `radio_frontend` and `mesh_radio_server`.
+- `meshtastic_app.cpp` invokes the upstream `setup()`/`loop()` on core 1 and
+  supplies the RP2xxx platform hooks (MAC address, random seed, power HAL,
+  buzzer stubs). It does not touch board GPIOs.
+- `radio_shim/RadioLib.{h,cpp}` provides the RadioLib-compatible
+  `SX1262`/`Module`/`PhysicalLayer`/`ArduinoHal` subset used by upstream
+  `RadioLibInterface` and `SX126xInterface`. `SX1262` maps configuration,
+  start Rx/Tx, IRQ status, packet read, RSSI, CAD and random calls to
+  `MeshIpcOpRadio`; the core 0 radio server owns the SX1262 driver, board-level
+  TCXO/OCP/0x8B5 settings and the receive front-end (power, LNA, band filters,
+  TX LED) through the shared `radio_frontend` owner. `setDio1Action` registers
+  a core 1 radio-event callback without a core 1 pin.
+  DIO1 stays owned by the core 0 radio service: its normal GPIO interrupt
+  callback runs the RAM-resident `mesh_radio_server_dio1_hook()` in external
+  radio mode and pushes `MESH_IPC_RADIO_EVENT` into the core 0 -> core 1 SIO
+  FIFO when `multicore_fifo_wready()` (a dropped token only coalesces; the
+  SX1262 DIO1 flags stay latched until cleared). Core 1 enables `SIO_IRQ_FIFO`;
+  Furi HAL keeps a separate ISR table per core, so core 1 registers its handler
+  with the normal `furi_hal_interrupt_set_isr_ex()` on core 1; the shared
+  vector dispatches to the current core's table, drains the FIFO, and calls
+  `mesh_arduino_radio_irq_dispatch()` in interrupt context so the radio
+  callback runs directly from the IRQ. MeshCore's wrapper only sets a pending
+  flag in `onDioIrq()` and consumes it in `recvRaw()` / `isSendComplete()` /
+  `resetAGC()`; the Arduino shim exposes `attachRadioInterrupt()` and has no
+  DIO1 polling. Core 1 masks interrupts inside `mesh_ipc_call()` and its flash
+  pause point, so the ISR cannot run while core 0 disables XIP. Do not use
+  RP2350 SIO doorbells/`SIO_IRQ_BELL` for this: the FreeRTOS RP2350 port owns a
+  doorbell and installs an exclusive `SIO_IRQ_BELL` handler. SX1262 DIO1 flags
+  stay latched until cleared, so coalescing edges into one FIFO token is safe.
+  On a restart after switching to `raw` and then back to `meshtastic`, the
+  radio interface is re-initialized without re-running `setup()`.
+- `meshtastic_service.c` exports `meshtastic_service_app` as a
+  `MeshBackendApp` with `.fs_root = "/meshtastic"`, so Meshtastic's
+  `/prefs/...` files live under `/meshtastic/prefs` inside the shared
+  littlefs partition.
+- The Meshtastic serial console is the existing third CDC interface
+  (`Mesh Console`); Meshtastic's framed protobuf PhoneAPI runs there.
+
 ### Core 1 and shared heap
 
 Core 1 has no allocator of its own: both cores share the single Furi heap,
@@ -376,8 +459,8 @@ corelibs.
   (`MESH_FS_FLASH_OFFSET`/`MESH_FS_FLASH_SIZE` in
   `targets/f150/config/board_config.h`), filling the upper half of the 2 MB
   flash. All core 1 protocol apps share this partition, but each
-  `MeshBackendApp` specifies its own `fs_root` (for example `/meshcore` now,
-  `/meshtastic` later; `NULL` or `/` means the partition root). The core 0 FS
+  `MeshBackendApp` specifies its own `fs_root` (`/meshcore` for MeshCore,
+  `/meshtastic` for Meshtastic; `NULL` or `/` means the partition root). The core 0 FS
   server maps every app-visible path under that root, creates the root
   directory on `LittleFS.begin()`, rejects `..` traversal, and scopes
   `LittleFS.format()` to the app's own subtree so one protocol cannot see,
@@ -386,9 +469,24 @@ corelibs.
 - **Flash safety**: the firmware executes from XIP flash, so core 0 parks
   core 1 in a RAM-resident wait loop before erasing/programming flash (or
   uses the RAM-only IPC wait when core 1 is already blocked in an IPC call).
-- Use `meshcore on` / `meshcore off` / `meshcore status` in the main CLI.
-  The third CDC port (`Mesh Console`) carries the companion protocol while
-  enabled.
+- **Device settings file**: `/settings.conf` at the root of the shared littlefs
+  partition (outside the protocol apps' `fs_root` subtrees) stores plain
+  `key=value` lines, currently `mode=raw|meshcore|meshtastic`. It is read at
+  boot with `mesh_lfs_begin(false)` (never formatting just to read) and written
+  only from core 0 while core 1 is stopped, through littlefs's own flash-safe
+  write path; unknown keys are preserved. `cli_on_system_start` restores a
+  stored `meshcore` / `meshtastic` selection before the CLI is used, so the
+  reboot triggered by a Meshtastic web-client settings change comes back into
+  Meshtastic instead of raw mode and `Mesh Console` reconnects. The file lives
+  outside app roots and survives rooted formats (`MeshFsOpFormat` clears only
+  the active app's directory). No flash outside littlefs is reserved for
+  settings; the firmware image (~687 KB) stays below the 1 MB littlefs window.
+- Use `mode raw`, `mode meshcore` or `mode meshtastic` in the main CLI
+  (`mode` alone prints the current mode). Switching directly between mesh
+  protocols stops the current one first. The third CDC port
+  (`Mesh Console`) carries the active protocol's console while enabled. The
+  current firmware image (~687 KB) stays below the 1 MB littlefs window, so the
+  1 MB filesystem partition and layout are unchanged.
 
 ## Building
 
@@ -416,11 +514,13 @@ unit_tests
 The CLI command runs every suite — COBS, CRC-16, framing, the SX1262 driver
 against a mock SPI bus, the hop sequence, the board transmit window, the
 receive filter choice, the protobuf roundtrips, the mesh IPC transport
-(`mesh_ipc.h`), the Arduino shim (print/string/streams/Serial/bus stubs) and
-end-to-end second-core execution through the mesh backend (core 1 app launch,
-IPC ping, shared heap, Arduino `millis`/`delay`, littlefs `FS` over IPC with
-file/dir operations, per-app root mapping/isolation and scoped `format()`) —
-and prints a summary:
+(`mesh_ipc.h`), the Arduino shim (print/string/streams/Serial/bus stubs,
+extended `String` methods and CRC32), the protocol service descriptors
+(including Meshtastic's `/meshtastic` root) and end-to-end second-core
+execution through the mesh backend (core 1 app launch, IPC ping, shared heap,
+Arduino `millis`/`delay`, littlefs `FS` over IPC with file/dir operations,
+rename, per-app root mapping/isolation and scoped `format()`) — and prints a
+summary:
 
 ```
 cobs_roundtrip_short()

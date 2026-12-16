@@ -1,5 +1,9 @@
 /*
- * Minimal Arduino SPI compatibility facade for mesh protocol sources.
+ * Minimal Arduino SPI compatibility facade for protocol sources.
+ *
+ * The radio hardware is owned by core 0 and reached through the high-level
+ * mesh radio IPC operations; this facade only satisfies the Arduino/RadioLib
+ * compatibility signatures compiled into the Meshtastic adapter.
  */
 
 #pragma once
@@ -78,16 +82,36 @@ public:
         _cs = pin;
         _hw_cs = true;
     }
+    void setPins(unsigned miso, unsigned sck, unsigned mosi, unsigned ss = 0xFFFFFFFFu) {
+        _rx = miso;
+        _sck = sck;
+        _tx = mosi;
+        if(ss != 0xFFFFFFFFu) {
+            _cs = ss;
+        }
+    }
 
     void begin(bool hwCS = false);
+    void begin(unsigned sck, unsigned mosi, unsigned miso, unsigned cs = 0xFFFFFFFFu);
     void end(void);
 
     void beginTransaction(SPISettings settings);
     void endTransaction(void);
 
+    void setFrequency(uint32_t freq) {
+        _settings.clock = freq;
+    }
+    void setBitOrder(uint8_t order) {
+        _settings.bitOrder = order;
+    }
+    void setDataMode(uint8_t mode) {
+        _settings.dataMode = mode;
+    }
+
     unsigned char transfer(unsigned char data);
     unsigned short transfer16(unsigned short data);
     void transfer(void* buf, size_t count);
+    void transfer(const void* out, void* in, size_t count);
 
 private:
     spi_inst_t* _spi;
@@ -97,6 +121,7 @@ private:
     unsigned _cs = 5;
     bool _hw_cs = false;
     bool _begun = false;
+    SPISettings _settings;
 };
 
 class SPIClassRP2040 : public SPIClass {

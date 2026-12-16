@@ -28,6 +28,7 @@ extern "C" {
 #include "ipc_test/ipc_test.h"
 #include "arduino_test/arduino_test.h"
 #include "mesh_core1_test/mesh_core1_test.h"
+#include "meshtastic_test/meshtastic_test.h"
 #undef TEST_FUNCTION_DECLS
 
 typedef int (*TestCallback)(void);
@@ -46,6 +47,7 @@ static TestCallback unit_test_callbacks[] = {
 #include "ipc_test/ipc_test.h"
 #include "arduino_test/arduino_test.h"
 #include "mesh_core1_test/mesh_core1_test.h"
+#include "meshtastic_test/meshtastic_test.h"
 #undef TEST_FUNCTION_REFS
 };
 

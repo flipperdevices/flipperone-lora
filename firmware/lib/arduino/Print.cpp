@@ -1,4 +1,4 @@
-#include "Print.h"
+#include "Arduino.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -36,6 +36,10 @@ size_t Print::printNumber(unsigned long v, uint8_t base) {
 
 size_t Print::print(const char* s) {
     return (s != NULL) ? write(s) : 0;
+}
+
+size_t Print::print(const String& s) {
+    return write((const uint8_t*)s.c_str(), s.length());
 }
 
 size_t Print::print(char c) {
@@ -84,6 +88,11 @@ size_t Print::println(void) {
 }
 
 size_t Print::println(const char* s) {
+    size_t n = print(s);
+    return n + println();
+}
+
+size_t Print::println(const String& s) {
     size_t n = print(s);
     return n + println();
 }

@@ -2,8 +2,8 @@
  * @file mesh_ipc.h
  * @brief Shared core 0 <-> core 1 IPC for mesh protocol backends
  *
- * One synchronous mailbox carries every non-stream request: GPIO operations,
- * SX1262 driver calls, littlefs operations and lifecycle messages.  Core 1
+ * One synchronous mailbox carries every non-stream request: SX1262 driver
+ * calls, littlefs operations and lifecycle messages.  Core 1
  * posts a request into the shared SRAM mailbox and rings the SIO FIFO
  * doorbell; the core 0 mesh_backend service event loop drains the doorbell,
  * performs the operation against the hardware it owns and completes the
@@ -22,6 +22,9 @@ extern "C" {
 /** Token pushed through the SIO FIFO to wake the core 0 service */
 #define MESH_IPC_DOORBELL (0x4D434931UL)
 
+/** Token pushed core 0 -> core 1 on SIO FIFO to raise the radio event IRQ */
+#define MESH_IPC_RADIO_EVENT (0x52414449UL)
+
 /** USB CDC interface index of the mesh console */
 #define MESH_CDC_IF_NUM   (2U)
 
@@ -29,7 +32,7 @@ extern "C" {
 #define MESH_IPC_DATA_MAX (512U)
 
 /** Mailbox path buffer capacity, NUL-terminated */
-#define MESH_IPC_PATH_MAX (64U)
+#define MESH_IPC_PATH_MAX (128U)
 
 /** Console ring capacity in bytes, power of two */
 #define MESH_IPC_RING_SIZE (4096U)
@@ -44,9 +47,6 @@ extern "C" {
 typedef enum {
     MeshIpcOpNone = 0,
     MeshIpcOpPing,
-    MeshIpcOpGpioMode,
-    MeshIpcOpGpioWrite,
-    MeshIpcOpGpioRead,
     MeshIpcOpRadio,
     MeshIpcOpFs,
     MeshIpcOpCore1Ready,
@@ -116,6 +116,7 @@ typedef enum {
     MeshFsOpInfo, /**< resp = {u32 total, u32 used} */
     MeshFsOpBegin, /**< arg0 = formatOnFail -> 1/0 */
     MeshFsOpFormat, /**< -> 0/-1 */
+    MeshFsOpRename, /**< path = from, data = NUL-terminated to -> 0/-1 */
 } MeshFsOp;
 
 /** File state codes shared with the FS shim */
@@ -147,7 +148,6 @@ typedef struct {
     MeshIpcMailbox mailbox;
     MeshIpcRing h2m; /**< core 0 -> core 1 console input */
     MeshIpcRing m2h; /**< core 1 -> core 0 console output */
-    volatile uint32_t radio_irq_seq; /**< bumped by core 0 on DIO1 edges */
     volatile uint32_t core1_running; /**< core 1 is started (may be in startup) */
     volatile uint32_t core1_in_ipc; /**< core 1 is inside the RAM-resident IPC wait */
     volatile uint32_t flash_pause_req; /**< core 0 asks core 1 to park for flash */

@@ -2,14 +2,12 @@
 #include <mesh_backend/mesh_ipc.h>
 
 #include "hardware/sync.h"
+#include "pico.h"
+#include "pico/platform.h"
 #include "pico/stdlib.h"
 #include "pico/time.h"
 
 namespace {
-
-unsigned long shim_millis(void) {
-    return time_us_32() / 1000UL;
-}
 
 uint32_t rng_state = 0x9E3779B9u;
 
@@ -28,11 +26,33 @@ uint32_t rng_next(void) {
  * ------------------------------------------------------------------------- */
 
 unsigned long millis(void) {
-    return shim_millis();
+    return (unsigned long)(time_us_64() / 1000ULL);
 }
 
 unsigned long micros(void) {
-    return time_us_32();
+    return (unsigned long)time_us_64();
+}
+
+/* Interrupt dispatch: the core 0 radio service handles the SX1262 DIO1
+ * interrupt and pushes a radio event token through the core 0 -> core 1 SIO
+ * FIFO. The core 1 SIO FIFO ISR calls mesh_arduino_radio_irq_dispatch()
+ * directly, which runs the registered radio callback in interrupt context.
+ * Core 1 masks interrupts inside mesh_ipc_call() and while parked for core 0
+ * flash writes, so the callback never runs while XIP is disabled. */
+namespace {
+
+voidFuncPtr shim_radio_irq_handler = NULL;
+
+} // namespace
+
+extern "C" void __not_in_flash_func(mesh_arduino_radio_irq_dispatch)(void) {
+    if(get_core_num() == 0u) {
+        return;
+    }
+    voidFuncPtr radio_cb = shim_radio_irq_handler;
+    if(radio_cb != NULL) {
+        radio_cb();
+    }
 }
 
 void delay(unsigned long ms) {
@@ -77,32 +97,71 @@ void randomSeed(unsigned long seed) {
 }
 
 /* ------------------------------------------------------------------------- *
- * GPIO: every pin operation is forwarded to core 0 through the IPC mailbox
+ * GPIO: core 1 has no board GPIO. The SX1262, SPI bus, receive front-end and
+ * TX LED are owned by core 0; protocol code compiles against the Arduino GPIO
+ * API but those calls are no-ops here.
  * ------------------------------------------------------------------------- */
 
 void pinMode(uint32_t pin, uint32_t mode) {
-    mesh_ipc_call(MeshIpcOpGpioMode, (int32_t)pin, (int32_t)mode, 0, NULL, NULL, 0, NULL, 0, NULL);
-}
-
-void digitalWrite(uint32_t pin, uint32_t val) {
-    mesh_ipc_call(MeshIpcOpGpioWrite, (int32_t)pin, (int32_t)val, 0, NULL, NULL, 0, NULL, 0, NULL);
-}
-
-int digitalRead(uint32_t pin) {
-    int32_t result = mesh_ipc_call(MeshIpcOpGpioRead, (int32_t)pin, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
-    return (result != 0) ? 1 : 0;
-}
-
-/* Radio interrupts are consumed by the IPC radio wrapper through the shared
- * DIO1 sequence counter; the Arduino API entry points are no-ops. */
-void attachInterrupt(uint32_t pin, voidFuncPtr handler, uint32_t mode) {
     (void)pin;
-    (void)handler;
     (void)mode;
 }
 
-void detachInterrupt(uint32_t pin) {
+void digitalWrite(uint32_t pin, uint32_t val) {
     (void)pin;
+    (void)val;
+}
+
+int digitalRead(uint32_t pin) {
+    (void)pin;
+    return 0;
+}
+
+void attachRadioInterrupt(voidFuncPtr handler) {
+    uint32_t irq_state = 0u;
+    const bool is_core1 = get_core_num() != 0u;
+    if(is_core1) {
+        irq_state = save_and_disable_interrupts();
+    }
+    shim_radio_irq_handler = handler;
+    if(is_core1) {
+        restore_interrupts(irq_state);
+    }
+}
+
+void detachRadioInterrupt(void) {
+    uint32_t irq_state = 0u;
+    const bool is_core1 = get_core_num() != 0u;
+    if(is_core1) {
+        irq_state = save_and_disable_interrupts();
+    }
+    shim_radio_irq_handler = NULL;
+    if(is_core1) {
+        restore_interrupts(irq_state);
+    }
+}
+
+extern "C" __attribute__((weak)) size_t strlcpy(char* dst, const char* src, size_t size) {
+    size_t srclen = strlen(src);
+    if(size != 0) {
+        size_t copy = (srclen >= size) ? (size - 1) : srclen;
+        memcpy(dst, src, copy);
+        dst[copy] = '\0';
+    }
+    return srclen;
+}
+
+extern "C" __attribute__((weak)) size_t strlcat(char* dst, const char* src, size_t size) {
+    size_t dstlen = strnlen(dst, size);
+    size_t srclen = strlen(src);
+    if(dstlen == size) {
+        return size + srclen;
+    }
+    size_t space = size - dstlen - 1;
+    size_t copy = (srclen < space) ? srclen : space;
+    memcpy(dst + dstlen, src, copy);
+    dst[dstlen + copy] = '\0';
+    return dstlen + srclen;
 }
 
 /* ------------------------------------------------------------------------- *
@@ -224,3 +283,22 @@ void RP2040Class::reboot(void) {
 }
 
 RP2040Class rp2040;
+
+extern "C" void mesh_arduino_reset_state(void) {
+    serial_peek_byte = -1;
+    shim_radio_irq_handler = NULL;
+    __dmb();
+}
+
+uint32_t RP2040Class::getFreeHeap(void) {
+    /* Report an estimate; the shared Furi heap is managed on core 0. */
+    return 128U * 1024U;
+}
+
+uint32_t RP2040Class::getTotalHeap(void) {
+    return 256U * 1024U;
+}
+
+uint32_t RP2040Class::hwrand32(void) {
+    return rng_next();
+}

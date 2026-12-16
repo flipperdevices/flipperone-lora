@@ -28,6 +28,7 @@
  */
 
 #include <furi.h>
+#include <furi_hal_interrupt.h>
 #include "mesh_core1.h"
 #include "mesh_ipc.h"
 
@@ -37,6 +38,7 @@
 #include <pico/platform.h>
 #include <pico/runtime_init.h>
 #include <hardware/sync.h>
+#include <hardware/irq.h>
 #include <FreeRTOS.h>
 #include <task.h>
 
@@ -47,10 +49,40 @@ static uint32_t mesh_core1_stack[MESH_CORE1_STACK_SIZE / sizeof(uint32_t)]
 
 static MeshBackendCore1Entry mesh_core1_entry_fn;
 
+extern void __not_in_flash_func(mesh_arduino_radio_irq_dispatch)(void);
+
+/*
+ * Core 0 handles the SX1262 DIO1 interrupt in the radio service. In external
+ * radio mode its hook posts a mailbox event and pushes MESH_IPC_RADIO_EVENT
+ * into the core 0 -> core 1 SIO FIFO. The shared SIO_IRQ_FIFO vector runs
+ * this handler in interrupt context on core 1, which drains the FIFO and
+ * dispatches the protocol callback directly.
+ *
+ * Core 1 masks interrupts while parked for core 0 flash operations and inside
+ * mesh_ipc_call, so this handler never runs while XIP is disabled.
+ */
+static void __isr __not_in_flash_func(mesh_core1_radio_event_isr)(void* context) {
+    UNUSED(context);
+    while(multicore_fifo_rvalid()) {
+        (void)sio_hw->fifo_rd;
+    }
+    multicore_fifo_clear_irq();
+    mesh_arduino_radio_irq_dispatch();
+    __dmb();
+}
+
 static void mesh_core1_entry(void) {
-    /* Core 1 is a bare-metal participant: keep its interrupts masked so it
-     * can never enter a FreeRTOS handler installed for core 0. */
-    save_and_disable_interrupts();
+    /* Core 1 is a bare-metal participant: no FreeRTOS handlers. The only
+     * enabled NVIC source is the core 0 -> core 1 radio event FIFO, and its
+     * handler dispatches the radio protocol callback from interrupt context.
+     * Furi HAL keeps a separate ISR table per core; register the handler from
+     * core 1 itself so it lands in the core 1 table and enables core 1 NVIC. */
+    multicore_fifo_drain();
+    multicore_fifo_clear_irq();
+    irq_clear(SIO_IRQ_FIFO);
+    furi_hal_interrupt_set_isr_ex(
+        FuriHalInterruptIdSioFifo, FuriHalInterruptPriorityNormal, mesh_core1_radio_event_isr, NULL);
+    __enable_irq();
 
     MeshBackendCore1Entry entry = mesh_core1_entry_fn;
     if(entry != NULL) {

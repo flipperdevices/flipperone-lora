@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <ErriezCRC32.h>
 #include <RTClib.h>
 #include <mesh_backend/mesh_backend.h>
 #include <mesh_backend/mesh_ipc.h>
@@ -105,6 +106,46 @@ MU_TEST(test_arduino_string_operations) {
     ASSERT_EQ_INT(empty.length(), 1);
 }
 
+MU_TEST(test_arduino_string_extended) {
+    String s("  Hello_Mesh  ");
+    s.trim();
+    ASSERT_TRUE(s == "Hello_Mesh");
+    ASSERT_TRUE(s.startsWith("Hello"));
+    ASSERT_TRUE(s.startsWith(String("Hello")));
+    ASSERT_TRUE(s.endsWith("Mesh"));
+    ASSERT_TRUE(s.endsWith(String("_Mesh")));
+    ASSERT_EQ_INT(s.indexOf('_'), 5);
+    ASSERT_EQ_INT(s.indexOf("Mesh"), 6);
+    ASSERT_TRUE(s.substring(6) == "Mesh");
+    ASSERT_TRUE(s.substring(6, 8) == "Me");
+    s.toLowerCase();
+    ASSERT_TRUE(s == "hello_mesh");
+    s.toUpperCase();
+    ASSERT_TRUE(s == "HELLO_MESH");
+
+    String n("123");
+    ASSERT_EQ_INT(n.toInt(), 123);
+    n.remove(1, 1);
+    ASSERT_TRUE(n == "13");
+    n.replace("3", "7");
+    ASSERT_TRUE(n == "17");
+}
+
+MU_TEST(test_arduino_crc32) {
+    const char* vector = "123456789";
+    ASSERT_TRUE(crc32Buffer(vector, strlen(vector)) == 0xCBF43926u);
+    ASSERT_TRUE(crc32Buffer("", 0) == 0x00000000u);
+}
+
+MU_TEST(test_arduino_print_string) {
+    CapturePrint p;
+    String s("abc");
+    p.print(s);
+    p.print(' ');
+    p.println(s);
+    ASSERT_TRUE(strcmp(p.data(), "abc abc\r\n") == 0);
+}
+
 MU_TEST(test_arduino_helpers_and_random) {
     char buf[32];
     ASSERT_TRUE(strcmp(ltoa(-123, buf, 10), "-123") == 0);
@@ -112,6 +153,8 @@ MU_TEST(test_arduino_helpers_and_random) {
     ASSERT_EQ_INT(map(5, 0, 10, 0, 100), 50);
     ASSERT_EQ_INT(constrain(150, 0, 100), 100);
     ASSERT_EQ_INT(constrain(-5, 0, 100), 0);
+    ASSERT_EQ_INT(max((u_int32_t)(100 * 2.0), (u_int32_t)100), 200);
+    ASSERT_EQ_INT(min((u_int32_t)7, (u_int32_t)3), 3);
 
     randomSeed(123);
     long r1 = random(1000);
@@ -201,6 +244,9 @@ MU_TEST(test_arduino_bus_stubs) {
 MU_TEST_SUITE(arduino_suite) {
     MU_RUN_TEST(test_arduino_print_formatting);
     MU_RUN_TEST(test_arduino_string_operations);
+    MU_RUN_TEST(test_arduino_string_extended);
+    MU_RUN_TEST(test_arduino_crc32);
+    MU_RUN_TEST(test_arduino_print_string);
     MU_RUN_TEST(test_arduino_helpers_and_random);
     MU_RUN_TEST(test_arduino_time_and_streams);
     MU_RUN_TEST(test_arduino_serial_ipc_bridge);

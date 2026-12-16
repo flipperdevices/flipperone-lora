@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <string.h>
 
+class String;
+
 class Print {
 public:
     virtual ~Print() {
@@ -25,11 +27,15 @@ public:
         }
         return write((const uint8_t*)str, strlen(str));
     }
+    size_t write(const char* str, size_t size) {
+        return write((const uint8_t*)str, size);
+    }
 
     virtual void flush() {
     }
 
     size_t print(const char* s);
+    size_t print(const String& s);
     size_t print(char c);
     size_t print(unsigned char v, int base = 10);
     size_t print(int v, int base = 10);
@@ -40,6 +46,7 @@ public:
 
     size_t println(void);
     size_t println(const char* s);
+    size_t println(const String& s);
     size_t println(char c);
     size_t println(unsigned char v, int base = 10);
     size_t println(int v, int base = 10);

@@ -38,9 +38,6 @@
 #define MESH_BACKEND_CDC_TX_CHUNK_MAX (256U)
 
 /* Core 0 IPC handlers */
-extern void mesh_gpio_server_mode(int32_t pin, int32_t mode);
-extern void mesh_gpio_server_write(int32_t pin, int32_t value);
-extern int32_t mesh_gpio_server_read(int32_t pin);
 extern void mesh_radio_server_dio1_hook(void* context);
 extern bool mesh_radio_server_init(void);
 extern void mesh_radio_server_deinit(void);
@@ -50,6 +47,7 @@ extern void mesh_fs_server_execute(MeshIpcMailbox* mailbox);
 extern void mesh_fs_server_init(void);
 extern void mesh_fs_server_reset(void);
 extern bool mesh_fs_server_set_root(const char* root);
+extern void mesh_arduino_reset_state(void);
 
 typedef enum {
     MeshBackendCommandTypeStart,
@@ -245,20 +243,6 @@ static void mesh_backend_handle_mailbox(MeshBackend* instance) {
         result = 0;
         break;
 
-    case MeshIpcOpGpioMode:
-        mesh_gpio_server_mode(mailbox->arg0, mailbox->arg1);
-        result = 0;
-        break;
-
-    case MeshIpcOpGpioWrite:
-        mesh_gpio_server_write(mailbox->arg0, mailbox->arg1);
-        result = 0;
-        break;
-
-    case MeshIpcOpGpioRead:
-        result = mesh_gpio_server_read(mailbox->arg0);
-        break;
-
     case MeshIpcOpRadio:
         mesh_radio_server_execute(mailbox);
         custom_response = true;
@@ -399,6 +383,7 @@ static void mesh_backend_service_cmd_start(MeshBackend* instance, const MeshBack
     instance->active_app = app;
     instance->active = true;
     mesh_backend_global_active = true;
+    mesh_arduino_reset_state();
     mesh_core1_launch(app->run);
 
     furi_event_loop_timer_start(instance->cdc_timer, 1);

@@ -66,7 +66,6 @@ MU_TEST(test_ipc_reset_clears_shared_state) {
     mesh_ipc_shared.mailbox.req_seq = 7;
     mesh_ipc_shared.mailbox.result = 42;
     mesh_ipc_shared.mailbox.path[0] = 'x';
-    mesh_ipc_shared.radio_irq_seq = 9;
     mesh_ipc_shared.core1_error = 1;
     mesh_ipc_shared.core1_message[0] = 'e';
     mesh_ipc_ring_write(&mesh_ipc_shared.h2m, (const uint8_t*)"abc", 3);
@@ -77,7 +76,6 @@ MU_TEST(test_ipc_reset_clears_shared_state) {
     ASSERT_EQ_INT(mesh_ipc_shared.mailbox.req_seq, 0);
     ASSERT_EQ_INT(mesh_ipc_shared.mailbox.result, 0);
     ASSERT_EQ_INT(mesh_ipc_shared.mailbox.path[0], 0);
-    ASSERT_EQ_INT(mesh_ipc_shared.radio_irq_seq, 0);
     ASSERT_EQ_INT(mesh_ipc_shared.core1_error, 0);
     ASSERT_EQ_INT(mesh_ipc_shared.core1_message[0], 0);
     ASSERT_EQ_INT(mesh_ipc_ring_available(&mesh_ipc_shared.h2m), 0);

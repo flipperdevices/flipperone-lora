@@ -4,10 +4,11 @@
  */
 #include "meshcore_radio_wrapper.h"
 
-#include "FlipperLoraModuleBoard.h"
 #include <mesh_backend/mesh_ipc.h>
 
 #include <Arduino.h>
+#include <hardware/sync.h>
+#include <pico/platform.h>
 #include <sx1262/sx1262_regs.h>
 #include <string.h>
 
@@ -47,9 +48,18 @@ static uint16_t preambleLengthForSf(uint8_t sf) {
     return (sf <= 8U) ? 32U : 16U;
 }
 
-FlipperLoraModuleWrapper::FlipperLoraModuleWrapper(FlipperLoraModuleBoard& board)
-    : _board(&board)
-    , _state(StateIdle)
+static FlipperLoraModuleWrapper* active_radio_wrapper;
+
+static void __not_in_flash_func(meshcore_radio_dio1_isr)(void) {
+    FlipperLoraModuleWrapper* wrapper = active_radio_wrapper;
+    if(wrapper != NULL) {
+        wrapper->onDioIrq();
+    }
+}
+
+FlipperLoraModuleWrapper::FlipperLoraModuleWrapper()
+    : _state(StateIdle)
+    , _irq_pending(0)
     , _n_recv(0)
     , _n_sent(0)
     , _n_recv_errors(0)
@@ -69,7 +79,6 @@ FlipperLoraModuleWrapper::FlipperLoraModuleWrapper(FlipperLoraModuleBoard& board
     , _max_payload_ms(3934)
     , _activity_at(0)
     , _header_seen(false)
-    , _irq_seq_seen(0)
     , _last_rssi(0.0f)
     , _last_snr(0.0f) {
     updateConfigCache();
@@ -181,7 +190,9 @@ bool FlipperLoraModuleWrapper::hwInit() {
         MeshRadioOpInit, 0, 0, (const uint8_t*)&params, sizeof(params), NULL, 0, NULL);
     if(status == (int32_t)Sx1262StatusOk) {
         _state = StateIdle;
-        _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
+        _irq_pending = 0U;
+        active_radio_wrapper = this;
+        attachRadioInterrupt(meshcore_radio_dio1_isr);
         return true;
     }
     return false;
@@ -194,29 +205,28 @@ void FlipperLoraModuleWrapper::powerOff() {
 void FlipperLoraModuleWrapper::begin() {
     _preamble_sf = _sf;
     _state = StateIdle;
-    if(_board != NULL && _board->getStartupReason() == BD_STARTUP_RX_PACKET) {
-        _state |= StateIntReady;
-    }
     _noise_floor = 0;
     _threshold = 0;
     _cad_enabled = false;
     _num_floor_samples = 0;
     _floor_sample_sum = 0;
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
-void FlipperLoraModuleWrapper::pollDio() {
-    uint32_t seq = mesh_ipc_shared.radio_irq_seq;
-    if(seq != _irq_seq_seen) {
-        _irq_seq_seen = seq;
-        _state |= StateIntReady;
-    }
+void FlipperLoraModuleWrapper::onDioIrq() {
+    _irq_pending = 1U;
+}
+
+bool FlipperLoraModuleWrapper::takeIrqPending() {
+    uint32_t irq_state = save_and_disable_interrupts();
+    bool pending = _irq_pending != 0U;
+    _irq_pending = 0U;
+    restore_interrupts(irq_state);
+    return pending;
 }
 
 void FlipperLoraModuleWrapper::idle() {
     (void)radio_ipc(MeshRadioOpStandby, 0, 0);
     _state = StateIdle;
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::startRecv() {
@@ -225,7 +235,6 @@ void FlipperLoraModuleWrapper::startRecv() {
         _state = StateRx;
         _header_seen = false;
         _activity_at = 0;
-        _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
     } else {
         _state = StateIdle;
     }
@@ -234,8 +243,7 @@ void FlipperLoraModuleWrapper::startRecv() {
 int FlipperLoraModuleWrapper::recvRaw(uint8_t* bytes, int sz) {
     int len = 0;
 
-    pollDio();
-    if((_state & StateIntReady) != 0U) {
+    if(takeIrqPending()) {
         MeshRadioRxPacket packet;
         uint32_t response_len = 0;
         int32_t status = radio_ipc(
@@ -285,26 +293,18 @@ uint32_t FlipperLoraModuleWrapper::getEstAirtimeFor(int len_bytes) {
 }
 
 bool FlipperLoraModuleWrapper::startSendRaw(const uint8_t* bytes, int len) {
-    if(_board != NULL) {
-        _board->onBeforeTransmit();
-    }
     int32_t status = radio_ipc(
         MeshRadioOpStartTx, 0, 0, bytes, (uint32_t)((len > 0) ? len : 0), NULL, 0, NULL);
     if(status == (int32_t)Sx1262StatusOk) {
         _state = StateTxWait;
-        _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
         return true;
     }
     idle();
-    if(_board != NULL) {
-        _board->onAfterTransmit();
-    }
     return false;
 }
 
 bool FlipperLoraModuleWrapper::isSendComplete() {
-    pollDio();
-    if((_state & StateIntReady) != 0U) {
+    if(takeIrqPending()) {
         _state = StateIdle;
         _n_sent++;
         return true;
@@ -314,11 +314,7 @@ bool FlipperLoraModuleWrapper::isSendComplete() {
 
 void FlipperLoraModuleWrapper::onSendFinished() {
     (void)radio_ipc(MeshRadioOpFinishTx, 0, 0);
-    if(_board != NULL) {
-        _board->onAfterTransmit();
-    }
     _state = StateIdle;
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 float FlipperLoraModuleWrapper::getCurrentRSSI() {
@@ -414,7 +410,6 @@ bool FlipperLoraModuleWrapper::isReceiving() {
 }
 
 void FlipperLoraModuleWrapper::loop() {
-    pollDio();
     if(_state == StateRx && _num_floor_samples < MESHCORE_NUM_NOISE_FLOOR_SAMPLES) {
         if(!isReceivingPacket()) {
             int rssi = (int)getCurrentRSSI();
@@ -446,11 +441,10 @@ void FlipperLoraModuleWrapper::triggerNoiseFloorCalibrate(int threshold) {
 
 void FlipperLoraModuleWrapper::doResetAGC() {
     (void)radio_ipc(MeshRadioOpReset, 0, 0);
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::resetAGC() {
-    if((_state & StateIntReady) != 0U || isReceivingPacket()) {
+    if(_irq_pending != 0U || isReceivingPacket()) {
         return;
     }
     doResetAGC();
@@ -470,11 +464,7 @@ void FlipperLoraModuleWrapper::setParams(float freq, float bw, uint8_t sf, uint8
     calcPacketMillis(
         _config_cache, sf, bw, cr, preambleLengthForSf(sf), &_preamble_ms, &_max_payload_ms);
     sendConfigure();
-    if(_board != NULL) {
-        _board->setCarrierFrequency(freq);
-    }
     _state = StateIdle;
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 void FlipperLoraModuleWrapper::setTxPower(int8_t dbm) {
@@ -482,7 +472,6 @@ void FlipperLoraModuleWrapper::setTxPower(int8_t dbm) {
     updateConfigCache();
     sendConfigure();
     _state = StateIdle;
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
 }
 
 bool FlipperLoraModuleWrapper::setRxBoostedGainMode(bool en) {
@@ -490,7 +479,6 @@ bool FlipperLoraModuleWrapper::setRxBoostedGainMode(bool en) {
     updateConfigCache();
     bool ok = sendConfigure();
     _state = StateIdle;
-    _irq_seq_seen = mesh_ipc_shared.radio_irq_seq;
     return ok;
 }
 
@@ -552,7 +540,7 @@ int FlipperLoraModuleWrapper::getNoiseFloor() const {
 }
 
 bool FlipperLoraModuleWrapper::isInRecvMode() const {
-    return (_state & ~StateIntReady) == StateRx;
+    return _state == StateRx;
 }
 
 float FlipperLoraModuleWrapper::packetScoreInt(float snr, int sf, int packet_len) {

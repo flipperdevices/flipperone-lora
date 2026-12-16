@@ -66,7 +66,6 @@ void mesh_ipc_reset(void) {
     memset(&shared->mailbox, 0, sizeof(shared->mailbox));
     mesh_ipc_ring_reset(&shared->h2m);
     mesh_ipc_ring_reset(&shared->m2h);
-    shared->radio_irq_seq = 0;
     shared->core1_running = 0;
     shared->core1_in_ipc = 0;
     shared->flash_pause_req = 0;
@@ -99,6 +98,9 @@ static void __attribute__((noinline)) __not_in_flash_func(mesh_core1_flash_pause
     if(mesh_ipc_shared.flash_pause_req == 0U) {
         return;
     }
+    /* No core 1 ISR may run while core 0 has XIP disabled; park with
+     * interrupts masked until the pause request is released. */
+    uint32_t irq_state = save_and_disable_interrupts();
     mesh_ipc_shared.flash_pause_ack = 1U;
     __dmb();
     __sev();
@@ -108,6 +110,7 @@ static void __attribute__((noinline)) __not_in_flash_func(mesh_core1_flash_pause
     mesh_ipc_shared.flash_pause_ack = 0U;
     __dmb();
     __sev();
+    restore_interrupts(irq_state);
 }
 
 bool mesh_flash_pause_core1(uint32_t timeout_ms) {
@@ -170,6 +173,15 @@ int32_t __not_in_flash_func(mesh_ipc_call)(
     uint32_t* rlen) {
     MeshIpcMailbox* mailbox = &mesh_ipc_shared.mailbox;
 
+    /* Mask core 1 interrupts before advertising the IPC wait: core 0 treats
+     * core1_in_ipc as already parked and may disable XIP for flash writes
+     * immediately, so no core 1 ISR may run until the response is copied. */
+    const bool is_core1 = get_core_num() != 0U;
+    uint32_t irq_state = 0U;
+    if(is_core1) {
+        irq_state = save_and_disable_interrupts();
+    }
+
     mesh_ipc_shared.core1_in_ipc = 1U;
     __dmb();
 
@@ -222,6 +234,9 @@ int32_t __not_in_flash_func(mesh_ipc_call)(
     }
     mesh_ipc_shared.core1_in_ipc = 0U;
     __dmb();
+    if(is_core1) {
+        restore_interrupts(irq_state);
+    }
     return result;
 }
 

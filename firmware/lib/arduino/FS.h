@@ -169,9 +169,11 @@ public:
     bool format(void);
 
     bool exists(const char* path);
-    File open(const char* path, const char* mode); /* mode: "r", "w", "a" */
+    File open(const char* path, const char* mode = "r"); /* mode: "r", "w", "a" */
     bool mkdir(const char* path);
     bool remove(const char* path);
+    bool rename(const char* from, const char* to);
+    bool rmdir(const char* path);
     bool info(FSInfo& info);
 };
 

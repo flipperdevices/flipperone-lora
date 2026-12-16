@@ -452,6 +452,24 @@ extern "C" void mesh_fs_server_execute(MeshIpcMailbox* mailbox) {
         break;
     }
 
+    case MeshFsOpRename: {
+        char from[MESH_IPC_PATH_MAX];
+        char to[MESH_IPC_PATH_MAX];
+        char to_app[MESH_IPC_PATH_MAX];
+        if((wlen == 0U) || (wlen > MESH_IPC_PATH_MAX) || (wbuf[wlen - 1U] != 0U)) {
+            result = -1;
+            break;
+        }
+        memcpy(to_app, wbuf, wlen);
+        if(!mesh_fs_mounted_with_root() || !mesh_fs_map_path(path, from, sizeof(from)) ||
+           !mesh_fs_map_path(to_app, to, sizeof(to))) {
+            result = -1;
+            break;
+        }
+        result = LittleFS.rename(from, to) ? 0 : -1;
+        break;
+    }
+
     default:
         break;
     }

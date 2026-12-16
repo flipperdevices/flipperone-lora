@@ -12,7 +12,9 @@ typedef struct {
     void* context;
 } FuriHalInterruptISRPair;
 
-FuriHalInterruptISRPair furi_hal_interrupt_isr[FuriHalInterruptIdMax] = {0};
+#define FURI_HAL_INTERRUPT_CORES (2U)
+
+FuriHalInterruptISRPair furi_hal_interrupt_isr[FURI_HAL_INTERRUPT_CORES][FuriHalInterruptIdMax] = {0};
 
 const IRQn_Type furi_hal_interrupt_irqn[FuriHalInterruptIdMax] = {
     [FuriHalInterruptIdTimer0Irq0] = (IRQn_Type)TIMER0_IRQ_0,
@@ -70,8 +72,11 @@ const IRQn_Type furi_hal_interrupt_irqn[FuriHalInterruptIdMax] = {
 };
 
 __attribute__((always_inline)) static inline void furi_hal_interrupt_call(FuriHalInterruptId index) {
-    furi_check(furi_hal_interrupt_isr[index].isr);
-    furi_hal_interrupt_isr[index].isr(furi_hal_interrupt_isr[index].context);
+    const uint32_t core = get_core_num();
+    furi_check(core < FURI_HAL_INTERRUPT_CORES);
+    FuriHalInterruptISRPair* pair = &furi_hal_interrupt_isr[core][index];
+    furi_check(pair->isr);
+    pair->isr(pair->context);
 }
 
 // __attribute__((always_inline)) static inline void furi_hal_interrupt_enable(FuriHalInterruptId index, uint16_t priority) {
@@ -309,9 +314,14 @@ void furi_hal_interrupt_set_isr_ex(FuriHalInterruptId index, FuriHalInterruptPri
     uint8_t real_priority = (uint8_t)((FURI_HAL_INTERRUPT_DEFAULT_PRIORITY - priority)
                                       << (8 - __NVIC_PRIO_BITS));
 
+    const uint32_t core = get_core_num();
+    furi_check(core < FURI_HAL_INTERRUPT_CORES);
+    FuriHalInterruptISRPair* table = furi_hal_interrupt_isr[core];
+
     if(isr) {
-        // Pre ISR set
-        furi_check(furi_hal_interrupt_isr[index].isr == NULL);
+        // Pre ISR set (re-registering the same handler is allowed: core 1
+        // re-runs its entry after a reset and reuses the shared vector)
+        furi_check(table[index].isr == NULL || table[index].isr == isr);
     } else {
         // Pre ISR clear
 
@@ -322,8 +332,8 @@ void furi_hal_interrupt_set_isr_ex(FuriHalInterruptId index, FuriHalInterruptPri
         // furi_hal_interrupt_clear_pending(index);
     }
 
-    furi_hal_interrupt_isr[index].isr = isr;
-    furi_hal_interrupt_isr[index].context = context;
+    table[index].isr = isr;
+    table[index].context = context;
     __DMB();
 
     if(isr) {

@@ -456,6 +456,20 @@ bool FS::remove(const char* path) {
     return err >= 0;
 }
 
+bool FS::rename(const char* from, const char* to) {
+    if(File::remote()) {
+        return mesh_fs_ipc_rename(from, to) == 0;
+    }
+    if((from == NULL) || (to == NULL)) {
+        return false;
+    }
+    return lfs_rename(mesh_lfs_instance(), from, to) >= 0;
+}
+
+bool FS::rmdir(const char* path) {
+    return remove(path);
+}
+
 bool FS::info(FSInfo& info) {
     if(File::remote()) {
         uint32_t total = 0;

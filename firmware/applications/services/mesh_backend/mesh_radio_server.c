@@ -6,9 +6,8 @@
  * regular radio service.  Core 1 protocol apps send high-level radio
  * operations (configure, start Rx/Tx, read packet, IRQ status, RSSI, CAD)
  * through the mesh IPC mailbox; this file executes them against the shared
- * SX1262 library.  Only the board's front-end GPIOs remain ordinary GPIO IPC
- * operations because protocol board adapters drive them through Arduino
- * digitalWrite/pinMode.
+ * SX1262 library and drives the receive front-end / TX LED on core 0 through
+ * the radio_frontend owner.  Core 1 never touches board GPIOs or pins.
  */
 #include "mesh_ipc.h"
 
@@ -19,9 +18,13 @@
 #include <furi_hal_spi.h>
 #include <board_config.h>
 #include <radio/radio.h>
+#include <radio/radio_frontend.h>
 #include <sx1262/sx1262.h>
 #include <sx1262/sx1262_regs.h>
 
+#include <pico/multicore.h>
+#include <pico/platform.h>
+#include <hardware/structs/sio.h>
 #include <hardware/sync.h>
 #include <string.h>
 
@@ -75,29 +78,43 @@ static void mesh_radio_bus_delay_ms(void* context, uint32_t ms) {
     furi_delay_ms(ms);
 }
 
-/* The front-end pins are owned by the protocol board variant through GPIO
- * IPC, so the driver must not also toggle them through radio_frontend. */
+static void mesh_radio_bus_set_rx_enable(void* context, bool enable) {
+    UNUSED(context);
+    /* The SX1262 driver reports RX entry/exit; the front-end owner follows. */
+    radio_frontend_set_rx(enable);
+}
+
 static const Sx1262Bus mesh_radio_bus = {
     .context = NULL,
     .transfer = mesh_radio_bus_transfer,
     .wait_busy = mesh_radio_bus_wait_busy,
     .reset = mesh_radio_bus_reset,
     .delay_ms = mesh_radio_bus_delay_ms,
-    .set_rx_enable = NULL,
+    .set_rx_enable = mesh_radio_bus_set_rx_enable,
 };
 
-/* Received packets are parked by the DIO1 hook; protocols poll radio_irq_seq
- * from their own loop. */
-
-void mesh_radio_server_dio1_hook(void* context) {
+/* DIO1 is owned by the core 0 radio service (its callback calls this hook in
+ * external radio mode). Push a radio event token into the core 0 -> core 1
+ * FIFO; the SIO FIFO interrupt wakes core 1 and the protocol callback runs as
+ * an interrupt, without core 1 polling. FIFO space is not waited for: a
+ * dropped token only coalesces into the next SX1262 IRQ read (its flags stay
+ * latched). */
+void __not_in_flash_func(mesh_radio_server_dio1_hook)(void* context) {
     UNUSED(context);
-    mesh_ipc_shared.radio_irq_seq++;
-    __dmb();
+    if(multicore_fifo_wready()) {
+        sio_hw->fifo_wr = MESH_IPC_RADIO_EVENT;
+    }
 }
 
 /* ------------------------------------------------------------------------- *
  * Lifecycle
  * ------------------------------------------------------------------------- */
+
+static void mesh_radio_frontend_idle(void) {
+    radio_frontend_set_tx(false);
+    radio_frontend_set_rx(false);
+    furi_hal_gpio_write(&gpio_led_tx, false);
+}
 
 bool mesh_radio_server_init(void) {
     if(mesh_radio_driver != NULL) {
@@ -105,6 +122,7 @@ bool mesh_radio_server_init(void) {
     }
     mesh_radio_driver = sx1262_alloc(&mesh_radio_bus);
     mesh_radio_has_params = false;
+    mesh_radio_frontend_idle();
     return mesh_radio_driver != NULL;
 }
 
@@ -114,6 +132,7 @@ void mesh_radio_server_deinit(void) {
         mesh_radio_driver = NULL;
     }
     mesh_radio_has_params = false;
+    mesh_radio_frontend_idle();
 }
 
 /* ------------------------------------------------------------------------- *
@@ -170,6 +189,7 @@ static Sx1262Status mesh_radio_apply_params(const MeshRadioParams* params) {
 
     mesh_radio_last_params = *params;
     mesh_radio_has_params = true;
+    radio_frontend_set_frequency(params->frequency_hz);
     return Sx1262StatusOk;
 }
 
@@ -218,6 +238,10 @@ void mesh_radio_server_execute(MeshIpcMailbox* mailbox) {
                                   SX1262_IRQ_PREAMBLE_DETECTED;
         const uint16_t dio1_mask = SX1262_IRQ_RX_DONE;
         result = (int32_t)sx1262_start_rx_ext(mesh_radio_driver, 0, false, irq_mask, dio1_mask);
+        if(result == (int32_t)Sx1262StatusOk) {
+            radio_frontend_set_tx(false);
+            furi_hal_gpio_write(&gpio_led_tx, false);
+        }
         break;
     }
 
@@ -227,7 +251,16 @@ void mesh_radio_server_execute(MeshIpcMailbox* mailbox) {
             result = (int32_t)Sx1262StatusInvalidParameter;
             break;
         }
+        /* Keep the shared front-end powered across the RX->TX transition:
+         * raise the TX flag before the driver clears the RX flag. */
+        radio_frontend_set_tx(true);
         result = (int32_t)sx1262_start_tx(mesh_radio_driver, mailbox->data, len, 0);
+        if(result == (int32_t)Sx1262StatusOk) {
+            furi_hal_gpio_write(&gpio_led_tx, true);
+        } else {
+            radio_frontend_set_tx(false);
+            furi_hal_gpio_write(&gpio_led_tx, false);
+        }
         break;
     }
 
@@ -236,19 +269,31 @@ void mesh_radio_server_execute(MeshIpcMailbox* mailbox) {
         if(status == Sx1262StatusOk) {
             status = sx1262_standby(mesh_radio_driver);
         }
+        radio_frontend_set_tx(false);
+        radio_frontend_set_rx(false);
+        furi_hal_gpio_write(&gpio_led_tx, false);
         result = (int32_t)status;
         break;
     }
 
     case MeshRadioOpStandby:
         result = (int32_t)sx1262_standby(mesh_radio_driver);
+        radio_frontend_set_tx(false);
+        radio_frontend_set_rx(false);
+        furi_hal_gpio_write(&gpio_led_tx, false);
         break;
 
     case MeshRadioOpSleep:
         result = (int32_t)sx1262_sleep(mesh_radio_driver);
+        radio_frontend_set_tx(false);
+        radio_frontend_set_rx(false);
+        furi_hal_gpio_write(&gpio_led_tx, false);
         break;
 
     case MeshRadioOpReset: {
+        radio_frontend_set_tx(false);
+        radio_frontend_set_rx(false);
+        furi_hal_gpio_write(&gpio_led_tx, false);
         Sx1262Status status = sx1262_init(mesh_radio_driver);
         if(status == Sx1262StatusOk && mesh_radio_has_params) {
             status = mesh_radio_apply_params(&mesh_radio_last_params);

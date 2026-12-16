@@ -30,3 +30,9 @@
 [submodule "firmware/lib/crypto"]
 	path = firmware/lib/crypto
 	url = https://github.com/rweather/arduinolibs.git
+[submodule "firmware/lib/meshtastic"]
+	path = firmware/lib/meshtastic
+	url = https://github.com/meshtastic/firmware.git
+[submodule "firmware/lib/ArduinoThread"]
+	path = firmware/lib/ArduinoThread
+	url = https://github.com/meshtastic/ArduinoThread.git

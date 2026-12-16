@@ -3,7 +3,7 @@
 #include <Arduino.h>
 
 FlipperLoraModuleBoard board;
-FlipperLoraModuleWrapper radio_driver(board);
+FlipperLoraModuleWrapper radio_driver;
 
 VolatileRTCClock rtc_clock;
 SensorManager sensors;

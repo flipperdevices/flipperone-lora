@@ -73,6 +73,10 @@ file(GLOB_RECURSE SOURCES
     "targets/${TARGET_HARDWARE}/src/*.c*"
 )
 
+# Meshtastic's protocol sources run through its own static library target
+# (with its own upstream build definitions), not the firmware executable.
+list(FILTER SOURCES EXCLUDE REGEX "applications/services/meshtastic/(app|radio_shim)/")
+
 add_executable(${PROJECT_NAME}
     ${SOURCES}
 )
@@ -144,18 +148,6 @@ set(MESHCORE_COMPILE_DEFINITIONS
     RP2040_PLATFORM=1
     ARDUINO=10819
     ARDUINO_ARCH_RP2040=1
-    P_LORA_NSS=13
-    P_LORA_SCLK=10
-    P_LORA_MOSI=11
-    P_LORA_MISO=12
-    P_LORA_DIO_1=5
-    P_LORA_BUSY=4
-    P_LORA_RESET=2
-    P_LORA_FE_EN=6
-    P_LORA_LNA_EN=7
-    P_LORA_FILTER_A=9
-    P_LORA_FILTER_B=8
-    P_LORA_TX_LED=15
     SX126X_DIO2_AS_RF_SWITCH=true
     SX126X_DIO3_TCXO_VOLTAGE=1.8f
     SX126X_CURRENT_LIMIT=140
@@ -252,6 +244,183 @@ set_source_files_properties(${MESHCORE_GLUE_SOURCES} PROPERTIES COMPILE_OPTIONS 
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE ${MESHCORE_COMPILE_DEFINITIONS})
 
+# ---------------------------------------------------------------------------
+# Meshtastic protocol service: official release submodule + IPC radio shim
+# ---------------------------------------------------------------------------
+set(MESHTASTIC_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/meshtastic)
+set(ARDUINOTHREAD_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/ArduinoThread)
+set(MESHTASTIC_APP_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshtastic/app)
+set(MESHTASTIC_RADIO_SHIM_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshtastic/radio_shim)
+
+set(MESHTASTIC_COMPILE_DEFINITIONS
+    ARDUINO=10819
+    APP_VERSION="2.7.26.54e0d8d"
+    APP_VERSION_SHORT="2.7.26"
+    APP_ENV="flipperone"
+    APP_REPO="flipperone-radio-modem"
+    PRIVATE_HW=1
+    USE_SX1262=1
+    PB_ENABLE_MALLOC=1
+    PB_VALIDATE_UTF8=1
+    USE_THREAD_NAMES=1
+    TINYGPS_OPTION_NO_CUSTOM_FIELDS=1
+    MAX_THREADS=40
+    NO_EXT_GPIO=1
+    RADIOLIB_EXCLUDE_CC1101=1
+    RADIOLIB_EXCLUDE_NRF24=1
+    RADIOLIB_EXCLUDE_RF69=1
+    RADIOLIB_EXCLUDE_SX1231=1
+    RADIOLIB_EXCLUDE_SX1233=1
+    RADIOLIB_EXCLUDE_SI443X=1
+    RADIOLIB_EXCLUDE_RFM2X=1
+    RADIOLIB_EXCLUDE_SX127X=1
+    RADIOLIB_EXCLUDE_SX128X=1
+    RADIOLIB_EXCLUDE_LR11X0=1
+    RADIOLIB_EXCLUDE_AFSK=1
+    RADIOLIB_EXCLUDE_BELL=1
+    RADIOLIB_EXCLUDE_HELLSCHREIBER=1
+    RADIOLIB_EXCLUDE_MORSE=1
+    RADIOLIB_EXCLUDE_RTTY=1
+    RADIOLIB_EXCLUDE_SSTV=1
+    RADIOLIB_EXCLUDE_AX25=1
+    RADIOLIB_EXCLUDE_DIRECT_RECEIVE=1
+    RADIOLIB_EXCLUDE_PAGER=1
+    RADIOLIB_EXCLUDE_FSK4=1
+    RADIOLIB_EXCLUDE_APRS=1
+    RADIOLIB_EXCLUDE_LORAWAN=1
+    MESHTASTIC_EXCLUDE_GPS=1
+    MESHTASTIC_EXCLUDE_WIFI=1
+    MESHTASTIC_EXCLUDE_BLUETOOTH=1
+    MESHTASTIC_EXCLUDE_SCREEN=1
+    MESHTASTIC_EXCLUDE_MQTT=1
+    MESHTASTIC_EXCLUDE_WEBSERVER=1
+    MESHTASTIC_EXCLUDE_POWERMON=1
+    MESHTASTIC_EXCLUDE_I2C=1
+    MESHTASTIC_EXCLUDE_PKI=1
+    MESHTASTIC_EXCLUDE_POWER_FSM=1
+    MESHTASTIC_EXCLUDE_TZ=1
+    MESHTASTIC_EXCLUDE_AUDIO=1
+    MESHTASTIC_EXCLUDE_DETECTIONSENSOR=1
+    MESHTASTIC_EXCLUDE_ENVIRONMENTAL_SENSOR=1
+    MESHTASTIC_EXCLUDE_AIR_QUALITY_SENSOR=1
+    MESHTASTIC_EXCLUDE_HEALTH_TELEMETRY=1
+    MESHTASTIC_EXCLUDE_EXTERNALNOTIFICATION=1
+    MESHTASTIC_EXCLUDE_PAXCOUNTER=1
+    MESHTASTIC_EXCLUDE_POWER_TELEMETRY=1
+    MESHTASTIC_EXCLUDE_RANGETEST=1
+    MESHTASTIC_EXCLUDE_REMOTEHARDWARE=1
+    MESHTASTIC_EXCLUDE_STOREFORWARD=1
+    MESHTASTIC_EXCLUDE_ATAK=1
+    MESHTASTIC_EXCLUDE_CANNEDMESSAGES=1
+    MESHTASTIC_EXCLUDE_NEIGHBORINFO=1
+    MESHTASTIC_EXCLUDE_TRACEROUTE=1
+    MESHTASTIC_EXCLUDE_WAYPOINT=1
+    MESHTASTIC_EXCLUDE_INPUTBROKER=1
+    MESHTASTIC_EXCLUDE_SERIAL=1
+    MESHTASTIC_EXCLUDE_POWERSTRESS=1
+    MESHTASTIC_EXCLUDE_GENERIC_THREAD_MODULE=1
+    MESHTASTIC_EXCLUDE_DROPZONE=1
+    MESHTASTIC_EXCLUDE_REPLYBOT=1
+    MESHTASTIC_EXCLUDE_STATUS=1
+    MESHTASTIC_EXCLUDE_ACCELEROMETER=1
+    MESHTASTIC_EXCLUDE_MAGNETOMETER=1
+)
+
+set(MESHTASTIC_INCLUDE_DIRS
+    ${MESHTASTIC_APP_DIR}
+    ${ARDUINO_DIR}
+    ${MESHTASTIC_DIR}/src
+    ${MESHTASTIC_DIR}/src/mesh
+    ${MESHTASTIC_DIR}/src/mesh/generated
+    ${MESHTASTIC_DIR}/src/gps
+    ${MESHTASTIC_DIR}/src/buzz
+    ${MESHTASTIC_DIR}/src/modules
+    ${MESHTASTIC_RADIO_SHIM_DIR}
+    ${ARDUINOTHREAD_DIR}
+    ${LITTLEFS_DIR}
+    ${CRYPTO_DIR}/libraries/Crypto
+    ${CMAKE_CURRENT_LIST_DIR}/targets/${TARGET_HARDWARE}/config
+    ${CMAKE_CURRENT_LIST_DIR}/lib/drivers
+    ${CMAKE_CURRENT_LIST_DIR}/applications/services
+    ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshtastic
+    ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib/furi
+    ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib
+    ${CMAKE_CURRENT_LIST_DIR}/lib/protobuf
+    ${CMAKE_CURRENT_LIST_DIR}/lib/nanopb
+    ${CMAKE_CURRENT_LIST_DIR}/lib
+)
+
+file(GLOB MESHTASTIC_PB_SOURCES ${MESHTASTIC_DIR}/src/mesh/generated/meshtastic/*.pb.cpp)
+
+set(MESHTASTIC_CORE_SOURCES
+    ${MESHTASTIC_APP_DIR}/meshtastic_app.cpp
+    ${MESHTASTIC_APP_DIR}/meshtastic_radio_impl.cpp
+    ${MESHTASTIC_RADIO_SHIM_DIR}/RadioLib.cpp
+    ${MESHTASTIC_DIR}/src/main.cpp
+    ${MESHTASTIC_DIR}/src/FSCommon.cpp
+    ${MESHTASTIC_DIR}/src/SafeFile.cpp
+    ${MESHTASTIC_DIR}/src/RedirectablePrint.cpp
+    ${MESHTASTIC_DIR}/src/SerialConsole.cpp
+    ${MESHTASTIC_DIR}/src/SPILock.cpp
+    ${MESHTASTIC_DIR}/src/meshUtils.cpp
+    ${MESHTASTIC_DIR}/src/airtime.cpp
+    ${MESHTASTIC_DIR}/src/memGet.cpp
+    ${MESHTASTIC_DIR}/src/Observer.cpp
+    ${MESHTASTIC_DIR}/src/detect/ScanI2C.cpp
+    ${MESHTASTIC_DIR}/src/Power.cpp
+    ${MESHTASTIC_DIR}/src/PowerMon.cpp
+    ${MESHTASTIC_DIR}/src/DisplayFormatters.cpp
+    ${MESHTASTIC_DIR}/src/xmodem.cpp
+    ${MESHTASTIC_DIR}/src/sleep.cpp
+    ${MESHTASTIC_DIR}/src/gps/RTC.cpp
+    ${MESHTASTIC_DIR}/src/concurrency/BinarySemaphorePosix.cpp
+    ${MESHTASTIC_DIR}/src/concurrency/InterruptableDelay.cpp
+    ${MESHTASTIC_DIR}/src/concurrency/Lock.cpp
+    ${MESHTASTIC_DIR}/src/concurrency/LockGuard.cpp
+    ${MESHTASTIC_DIR}/src/concurrency/NotifiedWorkerThread.cpp
+    ${MESHTASTIC_DIR}/src/concurrency/OSThread.cpp
+    ${MESHTASTIC_DIR}/src/mesh/aes-ccm.cpp
+    ${MESHTASTIC_DIR}/src/mesh/Channels.cpp
+    ${MESHTASTIC_DIR}/src/mesh/CryptoEngine.cpp
+    ${MESHTASTIC_DIR}/src/mesh/Default.cpp
+    ${MESHTASTIC_DIR}/src/mesh/FloodingRouter.cpp
+    ${MESHTASTIC_DIR}/src/mesh/HardwareRNG.cpp
+    ${MESHTASTIC_DIR}/src/mesh/MeshModule.cpp
+    ${MESHTASTIC_DIR}/src/mesh/MeshPacketQueue.cpp
+    ${MESHTASTIC_DIR}/src/mesh/mesh-pb-constants.cpp
+    ${MESHTASTIC_DIR}/src/mesh/MeshService.cpp
+    ${MESHTASTIC_DIR}/src/mesh/NextHopRouter.cpp
+    ${MESHTASTIC_DIR}/src/mesh/NodeDB.cpp
+    ${MESHTASTIC_DIR}/src/mesh/PacketCache.cpp
+    ${MESHTASTIC_DIR}/src/mesh/PacketHistory.cpp
+    ${MESHTASTIC_DIR}/src/mesh/PhoneAPI.cpp
+    ${MESHTASTIC_DIR}/src/mesh/PositionPrecision.cpp
+    ${MESHTASTIC_DIR}/src/mesh/ProtobufModule.cpp
+    ${MESHTASTIC_DIR}/src/mesh/RadioInterface.cpp
+    ${MESHTASTIC_DIR}/src/mesh/RadioLibInterface.cpp
+    ${MESHTASTIC_DIR}/src/mesh/ReliableRouter.cpp
+    ${MESHTASTIC_DIR}/src/mesh/Router.cpp
+    ${MESHTASTIC_DIR}/src/mesh/StreamAPI.cpp
+    ${MESHTASTIC_DIR}/src/mesh/Throttle.cpp
+    ${MESHTASTIC_DIR}/src/mesh/TransmitHistory.cpp
+    ${MESHTASTIC_DIR}/src/mesh/TypeConversions.cpp
+    ${MESHTASTIC_DIR}/src/modules/Modules.cpp
+    ${MESHTASTIC_DIR}/src/modules/AdminModule.cpp
+    ${MESHTASTIC_DIR}/src/modules/NodeInfoModule.cpp
+    ${MESHTASTIC_DIR}/src/modules/RoutingModule.cpp
+    ${MESHTASTIC_DIR}/src/modules/TextMessageModule.cpp
+    ${MESHTASTIC_DIR}/src/modules/StatusLEDModule.cpp
+    ${ARDUINOTHREAD_DIR}/Thread.cpp
+    ${ARDUINOTHREAD_DIR}/ThreadController.cpp
+    ${MESHTASTIC_PB_SOURCES}
+)
+
+add_library(meshtastic_core STATIC ${MESHTASTIC_CORE_SOURCES})
+target_compile_definitions(meshtastic_core PRIVATE ${MESHTASTIC_COMPILE_DEFINITIONS})
+target_include_directories(meshtastic_core PRIVATE ${MESHTASTIC_INCLUDE_DIRS})
+target_compile_options(meshtastic_core PRIVATE -w)
+target_link_libraries(meshtastic_core PRIVATE pico_stdlib cmsis_core meshcore_core pico_unique_id hardware_spi hardware_gpio hardware_sync hardware_timer pico_multicore)
+
 # Add the standard include files to the build
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/applications
@@ -288,6 +457,7 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/protobuf)
 # Add the standard library to the build
 target_link_libraries(${PROJECT_NAME}
     meshcore_core
+    meshtastic_core
     cmsis_core
     pico_stdlib
     hardware_pwm
