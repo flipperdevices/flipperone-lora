@@ -5,7 +5,6 @@
  * core 0, which drives the shared Sx1262 driver exactly like MeshCore does.
  */
 #include "RadioLib.h"
-#include <variant.h>
 
 #include <string.h>
 
@@ -98,15 +97,15 @@ int32_t PhysicalLayer::random(int32_t min, int32_t max) {
 
 SX1262::SX1262(Module* mod_ref)
     : mod(mod_ref)
+    , spreadingFactor(9)
+    , freqMHz(906.875f)
     , begun(false)
     , dirty(false)
     , crcEnabled(true)
     , implicitHeader(false)
     , iqInverted(false)
     , rxBoosted(true)
-    , freqMhz(906.875f)
     , bwKhz(250.0f)
-    , sf(9)
     , cr(5)
     , syncWord(0x2b)
     , power(22)
@@ -120,18 +119,18 @@ SX1262::SX1262(Module* mod_ref)
 
 void SX1262::fillParams() {
     memset(&params, 0, sizeof(params));
-    float freq_hz = freqMhz * 1000000.0f;
+    float freq_hz = freqMHz * 1000000.0f;
     float bw_hz = bwKhz * 1000.0f;
     params.frequency_hz = (uint32_t)(freq_hz + 0.5f);
     params.bandwidth_hz = (uint32_t)(bw_hz + 0.5f);
     params.sync_word = syncWord;
-    params.spreading_factor = sf;
+    params.spreading_factor = spreadingFactor;
     params.coding_rate = cr;
     params.tx_power_dbm = power;
     params.rx_boosted_gain = rxBoosted ? 1U : 0U;
     params.preamble_symbols = (preambleLength > 255U) ? 255U : (uint8_t)preambleLength;
     params.low_data_rate_optimize =
-        (((float)(1U << sf) / (bwKhz > 0.0f ? bwKhz : 125.0f)) >= 16.0f) ? 1U : 0U;
+        (((float)(1U << spreadingFactor) / (bwKhz > 0.0f ? bwKhz : 125.0f)) >= 16.0f) ? 1U : 0U;
     params.crc_enabled = crcEnabled ? 1U : 0U;
     params.implicit_header = implicitHeader ? 1U : 0U;
     params.iq_inverted = iqInverted ? 1U : 0U;
@@ -156,9 +155,9 @@ int16_t SX1262::begin(float freq, float bw, uint8_t spread, uint8_t coding_rate,
                       float tcxoVoltage, bool useRegulatorLDO) {
     (void)tcxoVoltage;
     (void)useRegulatorLDO;
-    freqMhz = freq;
+    freqMHz = freq;
     bwKhz = bw;
-    sf = spread;
+    spreadingFactor = spread;
     cr = coding_rate;
     syncWord = sync;
     power = out_power;
@@ -184,7 +183,7 @@ int16_t SX1262::setSpreadingFactor(uint8_t spread) {
     if(spread < 5 || spread > 12) {
         return RADIOLIB_ERR_INVALID_SPREADING_FACTOR;
     }
-    sf = spread;
+    spreadingFactor = spread;
     dirty = true;
     return RADIOLIB_ERR_NONE;
 }
@@ -235,7 +234,7 @@ int16_t SX1262::setFrequency(float freq) {
     if(freq <= 0.0f) {
         return RADIOLIB_ERR_INVALID_FREQUENCY;
     }
-    freqMhz = freq;
+    freqMHz = freq;
     dirty = true;
     return RADIOLIB_ERR_NONE;
 }
@@ -322,6 +321,10 @@ int16_t SX1262::startReceiveDutyCycleAuto(uint16_t senderPreambleLength,
     (void)minSymbols;
     (void)irqFlags;
     (void)irqMask;
+    return SX1262::startReceive();
+}
+
+int16_t SX1262::startReceive() {
     int16_t err = applyPending();
     if(err != RADIOLIB_ERR_NONE) {
         return err;
@@ -331,8 +334,52 @@ int16_t SX1262::startReceiveDutyCycleAuto(uint16_t senderPreambleLength,
     return map_status(radio_ipc(MeshRadioOpStartRx));
 }
 
-int16_t SX1262::scanChannel(const ChannelScanConfig_t& config) {
-    (void)config;
+int16_t SX1262::startReceive(uint32_t timeout, uint32_t irqFlags, uint32_t irqMask, uint32_t mode) {
+    (void)timeout;
+    (void)irqFlags;
+    (void)irqMask;
+    (void)mode;
+    return SX1262::startReceive();
+}
+
+int16_t SX1262::finishTransmit() {
+    rxLoaded = false;
+    rxFlags = 0;
+    return map_status(radio_ipc(MeshRadioOpFinishTx));
+}
+
+void SX1262::setPacketReceivedAction(void (*func)()) {
+    setDio1Action(func);
+}
+
+uint16_t SX1262::getStatus() {
+    return 0;
+}
+
+uint16_t SX1262::getDeviceErrors() {
+    return 0;
+}
+
+int16_t SX1262::readRegister(uint16_t reg, uint8_t* data, size_t len) {
+    if(data != NULL) {
+        for(size_t i = 0; i < len; i++) {
+            data[i] = 0;
+        }
+        if(reg == RADIOLIB_SX126X_REG_RX_GAIN && len >= 1U) {
+            data[0] = rxBoosted ? RADIOLIB_SX126X_RX_GAIN_BOOSTED : RADIOLIB_SX126X_RX_GAIN_POWER_SAVING;
+        }
+    }
+    return RADIOLIB_ERR_NONE;
+}
+
+int16_t SX1262::writeRegister(uint16_t reg, const uint8_t* data, size_t len) {
+    (void)reg;
+    (void)data;
+    (void)len;
+    return RADIOLIB_ERR_NONE;
+}
+
+int16_t SX1262::scanChannel() {
     int16_t err = applyPending();
     if(err != RADIOLIB_ERR_NONE) {
         return err;
@@ -345,6 +392,11 @@ int16_t SX1262::scanChannel(const ChannelScanConfig_t& config) {
         return map_status(status);
     }
     return (detected != 0) ? RADIOLIB_LORA_DETECTED : RADIOLIB_CHANNEL_FREE;
+}
+
+int16_t SX1262::scanChannel(const ChannelScanConfig_t& config) {
+    (void)config;
+    return SX1262::scanChannel();
 }
 
 int16_t SX1262::startTransmit(const uint8_t* data, size_t len, uint8_t addr) {
@@ -485,7 +537,7 @@ RadioLibTime_t SX1262::calculateTimeOnAir(ModemType_t modem, DataRate_t dr,
 RadioLibTime_t SX1262::getTimeOnAir(size_t len) {
     DataRate_t dr;
     memset(&dr, 0, sizeof(dr));
-    dr.lora.spreadingFactor = sf;
+    dr.lora.spreadingFactor = spreadingFactor;
     dr.lora.bandwidth = bwKhz;
     dr.lora.codingRate = cr;
     PacketConfig_t pc;
@@ -494,7 +546,7 @@ RadioLibTime_t SX1262::getTimeOnAir(size_t len) {
     pc.lora.implicitHeader = implicitHeader;
     pc.lora.crcEnabled = crcEnabled;
     pc.lora.ldrOptimize =
-        (((float)(1U << sf) / (bwKhz > 0.0f ? bwKhz : 125.0f)) >= 16.0f);
+        (((float)(1U << spreadingFactor) / (bwKhz > 0.0f ? bwKhz : 125.0f)) >= 16.0f);
     return calculateTimeOnAir(RADIOLIB_MODEM_LORA, dr, pc, len);
 }
 

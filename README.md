@@ -372,10 +372,14 @@ The MeshCore service is the protocol-specific core 1 payload:
   `firmware/lib/meshcore`, pinned to `companion-v1.19.0`, with its dependencies
   as submodules (`littlefs`, `cayennelpp`, `base64`, `crypto`).
 - `applications/services/meshcore/app/` contains the unmodified-source glue:
-  `meshcore_app.cpp` constructs `DataStore`/`MyMesh`, the board adapter
-  `FlipperLoraModuleBoard` and radio wrapper `MeshcoreRadioWrapper` talk to the
-  backend IPC radio service, and `meshcore_service.c` exports
-  `meshcore_service_app` as a `MeshBackendApp` with `.fs_root = "/meshcore"`.
+  `meshcore_app.cpp` constructs `DataStore`/`MyMesh`, the board adapter is
+  `FlipperLoraModuleBoard`, and the radio driver is MeshCore's own upstream
+  `CustomSX1262` / `CustomSX1262Wrapper` (from `src/helpers/radiolib/`) built
+  on the shared RadioLib-compatible facade in `firmware/lib/radio_shim/`.
+  `target.cpp` only constructs that upstream object graph and exposes
+  `radio_init()` / `radio_new_identity()`; every radio call still reaches the
+  backend IPC radio service. `meshcore_service.c` exports `meshcore_service_app`
+  as a `MeshBackendApp` with `.fs_root = "/meshcore"`.
   MeshCore therefore sees the shared littlefs partition rooted at `/meshcore`:
   its `/prefs.json` etc. live in `/meshcore/` inside the partition.
 - `lib/arduino/` is the minimal Arduino compatibility layer used by any
@@ -391,9 +395,11 @@ The Meshtastic service uses the official `meshtastic/firmware` release as an
 unmodified submodule at `firmware/lib/meshtastic`, pinned to
 `v2.7.26.54e0d8d`, together with its pinned dependency `ArduinoThread`
 (`firmware/lib/ArduinoThread`). RadioLib is not a submodule or a dependency:
-the upstream radio adapter calls a small RadioLib-compatible facade in
-`applications/services/meshtastic/radio_shim/` which maps those calls to the
-same core 0 `MeshIpcOpRadio` operations used by MeshCore.
+the upstream radio adapter calls a small shared RadioLib-compatible facade in
+`firmware/lib/radio_shim/` which maps those calls to the same core 0
+`MeshIpcOpRadio` operations used by MeshCore. Both protocol adapters use this
+facade: Meshtastic's `RadioLibInterface`/`SX126xInterface` and MeshCore's
+upstream `RadioLibWrappers`/`CustomSX1262Wrapper`.
 The firmware is built as the `meshtastic_core` static library with only the
 headless RP2350 core enabled (no screen, GPS, I2C, Bluetooth, Wi-Fi, MQTT,
 telemetry sensors or optional modules); admin, node info, routing and text
@@ -410,14 +416,16 @@ message modules remain available for serial configuration and messaging.
 - `meshtastic_app.cpp` invokes the upstream `setup()`/`loop()` on core 1 and
   supplies the RP2xxx platform hooks (MAC address, random seed, power HAL,
   buzzer stubs). It does not touch board GPIOs.
-- `radio_shim/RadioLib.{h,cpp}` provides the RadioLib-compatible
-  `SX1262`/`Module`/`PhysicalLayer`/`ArduinoHal` subset used by upstream
-  `RadioLibInterface` and `SX126xInterface`. `SX1262` maps configuration,
-  start Rx/Tx, IRQ status, packet read, RSSI, CAD and random calls to
-  `MeshIpcOpRadio`; the core 0 radio server owns the SX1262 driver, board-level
-  TCXO/OCP/0x8B5 settings and the receive front-end (power, LNA, band filters,
-  TX LED) through the shared `radio_frontend` owner. `setDio1Action` registers
-  a core 1 radio-event callback without a core 1 pin.
+- `firmware/lib/radio_shim/RadioLib.{h,cpp}` provides the shared
+  RadioLib-compatible `SX1262`/`Module`/`PhysicalLayer`/`ArduinoHal` subset
+  used by upstream Meshtastic `RadioLibInterface` / `SX126xInterface` and
+  upstream MeshCore `RadioLibWrapper` / `CustomSX1262Wrapper`. `SX1262` maps
+  configuration, start Rx/Tx, IRQ status, packet read, RSSI, CAD and random
+  calls to `MeshIpcOpRadio`; the core 0 radio server owns the SX1262 driver,
+  board-level TCXO/OCP/0x8B5 settings and the receive front-end (power, LNA,
+  band filters, TX LED) through the shared `radio_frontend` owner.
+  `setDio1Action` / `setPacketReceivedAction` register a core 1 radio-event
+  callback without a core 1 pin.
   DIO1 stays owned by the core 0 radio service: its normal GPIO interrupt
   callback runs the RAM-resident `mesh_radio_server_dio1_hook()` in external
   radio mode and pushes `MESH_IPC_RADIO_EVENT` into the core 0 -> core 1 SIO
@@ -427,11 +435,11 @@ message modules remain available for serial configuration and messaging.
   with the normal `furi_hal_interrupt_set_isr_ex()` on core 1; the shared
   vector dispatches to the current core's table, drains the FIFO, and calls
   `mesh_arduino_radio_irq_dispatch()` in interrupt context so the radio
-  callback runs directly from the IRQ. MeshCore's wrapper only sets a pending
-  flag in `onDioIrq()` and consumes it in `recvRaw()` / `isSendComplete()` /
-  `resetAGC()`; the Arduino shim exposes `attachRadioInterrupt()` and has no
-  DIO1 polling. Core 1 masks interrupts inside `mesh_ipc_call()` and its flash
-  pause point, so the ISR cannot run while core 0 disables XIP. Do not use
+  callback runs directly from the IRQ. Both protocol wrappers consume the
+  event through their normal RadioLib receive/send state machine; the Arduino
+  shim exposes `attachRadioInterrupt()` and has no DIO1 polling. Core 1 masks
+  interrupts inside `mesh_ipc_call()` and its flash pause point, so the ISR
+  cannot run while core 0 disables XIP. Do not use
   RP2350 SIO doorbells/`SIO_IRQ_BELL` for this: the FreeRTOS RP2350 port owns a
   doorbell and installs an exclusive `SIO_IRQ_BELL` handler. SX1262 DIO1 flags
   stay latched until cleared, so coalescing edges into one FIFO token is safe.

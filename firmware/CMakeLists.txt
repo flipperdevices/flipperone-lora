@@ -65,6 +65,7 @@ file(GLOB_RECURSE SOURCES
     "targets/${TARGET_HARDWARE}/furi_bsp/*.c*"
     "lib/tusb/*.c*"
     "lib/arduino/*.c*"
+    "lib/radio_shim/*.c*"
     "applications/*.c"
     "applications/main/*.c"
     "applications/services/*.c"
@@ -75,7 +76,7 @@ file(GLOB_RECURSE SOURCES
 
 # Meshtastic's protocol sources run through its own static library target
 # (with its own upstream build definitions), not the firmware executable.
-list(FILTER SOURCES EXCLUDE REGEX "applications/services/meshtastic/(app|radio_shim)/")
+list(FILTER SOURCES EXCLUDE REGEX "applications/services/meshtastic/app/")
 
 add_executable(${PROJECT_NAME}
     ${SOURCES}
@@ -143,6 +144,7 @@ set(BASE64_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/base64)
 set(CRYPTO_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/crypto)
 
 set(MESHCORE_APP_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshcore/app)
+set(RADIO_SHIM_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/radio_shim)
 
 set(MESHCORE_COMPILE_DEFINITIONS
     RP2040_PLATFORM=1
@@ -176,6 +178,7 @@ set(MESHCORE_INCLUDE_DIRS
     ${CRYPTO_DIR}/libraries/Crypto
     ${CMAKE_CURRENT_LIST_DIR}/targets/${TARGET_HARDWARE}/config
     ${CMAKE_CURRENT_LIST_DIR}/lib/drivers
+    ${RADIO_SHIM_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/applications/services
     ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshcore
     ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib/furi
@@ -204,6 +207,7 @@ set(MESHCORE_LIB_SOURCES
     ${MESHCORE_DIR}/src/helpers/CommonGpsPrefs.cpp
     ${MESHCORE_DIR}/examples/companion_radio/MyMesh.cpp
     ${MESHCORE_DIR}/examples/companion_radio/DataStore.cpp
+    ${MESHCORE_DIR}/src/helpers/radiolib/RadioLibWrappers.cpp
     ${MESHCORE_APP_DIR}/FlipperLoraModuleBoard.cpp
     ${MESHCORE_DIR}/lib/ed25519/add_scalar.c
     ${MESHCORE_DIR}/lib/ed25519/fe.c
@@ -250,7 +254,6 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE ${MESHCORE_COMPILE_DEFINITION
 set(MESHTASTIC_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/meshtastic)
 set(ARDUINOTHREAD_DIR ${CMAKE_CURRENT_LIST_DIR}/lib/ArduinoThread)
 set(MESHTASTIC_APP_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshtastic/app)
-set(MESHTASTIC_RADIO_SHIM_DIR ${CMAKE_CURRENT_LIST_DIR}/applications/services/meshtastic/radio_shim)
 
 set(MESHTASTIC_COMPILE_DEFINITIONS
     ARDUINO=10819
@@ -335,7 +338,7 @@ set(MESHTASTIC_INCLUDE_DIRS
     ${MESHTASTIC_DIR}/src/gps
     ${MESHTASTIC_DIR}/src/buzz
     ${MESHTASTIC_DIR}/src/modules
-    ${MESHTASTIC_RADIO_SHIM_DIR}
+    ${RADIO_SHIM_DIR}
     ${ARDUINOTHREAD_DIR}
     ${LITTLEFS_DIR}
     ${CRYPTO_DIR}/libraries/Crypto
@@ -355,7 +358,6 @@ file(GLOB MESHTASTIC_PB_SOURCES ${MESHTASTIC_DIR}/src/mesh/generated/meshtastic/
 set(MESHTASTIC_CORE_SOURCES
     ${MESHTASTIC_APP_DIR}/meshtastic_app.cpp
     ${MESHTASTIC_APP_DIR}/meshtastic_radio_impl.cpp
-    ${MESHTASTIC_RADIO_SHIM_DIR}/RadioLib.cpp
     ${MESHTASTIC_DIR}/src/main.cpp
     ${MESHTASTIC_DIR}/src/FSCommon.cpp
     ${MESHTASTIC_DIR}/src/SafeFile.cpp
@@ -441,6 +443,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/lib/freertos
     ${CMAKE_CURRENT_LIST_DIR}/lib/corelibs/lib/mlib
     ${CMAKE_CURRENT_LIST_DIR}/lib
+    ${RADIO_SHIM_DIR}
     ${MESHCORE_INCLUDE_DIRS}
 )
 

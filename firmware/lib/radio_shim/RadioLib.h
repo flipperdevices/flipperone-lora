@@ -1,11 +1,11 @@
 /*
- * Minimal RadioLib-compatible facade for the Meshtastic service.
+ * Shared RadioLib-compatible facade for MeshCore and Meshtastic.
  *
- * The official Meshtastic sources talk to the SX1262 through RadioLib's
- * Module/PhysicalLayer/SX126x API.  This header declares just the subset of
- * that API which Meshtastic actually uses; RadioLib.cpp implements it on top
- * of the core 0 mesh_radio_server high-level IPC operations (the same path
- * MeshCore uses).  No RadioLib source or submodule is compiled.
+ * Protocol sources talk to the SX1262 through RadioLib's
+ * Module/PhysicalLayer/SX126x API.  This header declares the subset of that
+ * API used by both protocol adapters; RadioLib.cpp implements it on top of the
+ * core 0 mesh_radio_server high-level IPC operations.  No RadioLib source or
+ * submodule is compiled.
  */
 #pragma once
 
@@ -39,6 +39,8 @@
 #define RADIOLIB_ERR_PACKET_TOO_SHORT     (-14)
 #define RADIOLIB_CHANNEL_FREE             (-15)
 #define RADIOLIB_LORA_DETECTED            (-702)
+#define RADIOLIB_ERR_SPI_CMD_INVALID      (-703)
+#define RADIOLIB_ERR_LORA_HEADER_DAMAGED  (-704)
 
 typedef uint32_t RadioLibTime_t;
 typedef uint32_t RadioLibIrqFlags_t;
@@ -93,6 +95,11 @@ enum RadioLibIrqType_t {
 #define RADIOLIB_SX126X_CAD_PARAM_DEFAULT      0xFF
 #define RADIOLIB_SX126X_CALIBRATE_ALL          0x7F
 #define RADIOLIB_SX126X_CMD_CALIBRATE          0x89
+#define RADIOLIB_SX126X_SYNC_WORD_PRIVATE      0x12
+#define RADIOLIB_SX126X_RX_TIMEOUT_INF         0xFFFFFFUL
+#define RADIOLIB_SX126X_REG_RX_GAIN            0x08AC
+#define RADIOLIB_SX126X_RX_GAIN_BOOSTED        0x96
+#define RADIOLIB_SX126X_RX_GAIN_POWER_SAVING   0x94
 
 /* ------------------------------------------------------------------------- */
 /* Rate / packet configuration structures (same shapes as RadioLib)          */
@@ -293,6 +300,49 @@ class PhysicalLayer {
     virtual float getRSSI() = 0;
     virtual float getRSSI(bool packet) = 0;
     virtual float getSNR() = 0;
+    virtual int16_t setFrequency(float freq) {
+        (void)freq;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t setSpreadingFactor(uint8_t sf) {
+        (void)sf;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t setBandwidth(float bw) {
+        (void)bw;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t setCodingRate(uint8_t cr) {
+        (void)cr;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t setPreambleLength(size_t preambleLength) {
+        (void)preambleLength;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t setOutputPower(int8_t power) {
+        (void)power;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t standby() {
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t sleep(bool retainConfig = true) {
+        (void)retainConfig;
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t startReceive() {
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t finishTransmit() {
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual int16_t scanChannel() {
+        return RADIOLIB_ERR_NONE;
+    }
+    virtual void setPacketReceivedAction(void (*func)()) {
+        (void)func;
+    }
     virtual float getFrequencyError() {
         return 0.0f;
     }
@@ -335,6 +385,10 @@ class SX1262 : public PhysicalLayer {
   public:
     explicit SX1262(Module* mod_ref);
 
+    Module* mod;
+    uint8_t spreadingFactor;
+    float freqMHz;
+
     int16_t begin(float freq, float bw, uint8_t sf, uint8_t cr, uint8_t syncWord,
                   int8_t power, uint16_t preambleLength, float tcxoVoltage,
                   bool useRegulatorLDO);
@@ -361,6 +415,15 @@ class SX1262 : public PhysicalLayer {
                                       uint16_t minSymbols = 0,
                                       RadioLibIrqFlags_t irqFlags = RADIOLIB_IRQ_RX_DEFAULT_FLAGS,
                                       RadioLibIrqFlags_t irqMask = RADIOLIB_IRQ_RX_DEFAULT_MASK);
+    int16_t startReceive() override;
+    int16_t startReceive(uint32_t timeout, uint32_t irqFlags, uint32_t irqMask, uint32_t mode);
+    int16_t finishTransmit() override;
+    int16_t scanChannel() override;
+    void setPacketReceivedAction(void (*func)()) override;
+    uint16_t getStatus();
+    uint16_t getDeviceErrors();
+    int16_t readRegister(uint16_t reg, uint8_t* data, size_t len);
+    int16_t writeRegister(uint16_t reg, const uint8_t* data, size_t len);
     int16_t scanChannel(const ChannelScanConfig_t& config);
     int16_t startTransmit(const uint8_t* data, size_t len, uint8_t addr = 0) override;
     int16_t readData(uint8_t* data, size_t len) override;
@@ -381,16 +444,13 @@ class SX1262 : public PhysicalLayer {
     void clearDio1Action();
 
   private:
-    Module* mod;
     bool begun;
     bool dirty;
     bool crcEnabled;
     bool implicitHeader;
     bool iqInverted;
     bool rxBoosted;
-    float freqMhz;
     float bwKhz;
-    uint8_t sf;
     uint8_t cr;
     uint8_t syncWord;
     int8_t power;
@@ -411,3 +471,4 @@ class SX1262 : public PhysicalLayer {
  * headers; they are never instantiated on this board. */
 using SX1268 = SX1262;
 using LLCC68 = SX1262;
+using SX126x = SX1262;

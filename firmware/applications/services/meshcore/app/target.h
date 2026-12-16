@@ -3,8 +3,8 @@
  * @brief MeshCore target definitions for the FlipperOne Radio Modem
  *
  * This header is picked up by MeshCore's <target.h> include.  The SX1262 is
- * operated by our driver on core 0 through the MeshCore IPC API; no RadioLib
- * types or wrappers are involved.
+ * operated by our driver on core 0 through the shared RadioLib-compatible
+ * facade (lib/radio_shim) and the MeshCore IPC API.
  */
 #pragma once
 
@@ -31,11 +31,18 @@
 
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/SensorManager.h>
+
+#ifndef RADIOLIB_STATIC_ONLY
+#define RADIOLIB_STATIC_ONLY 1
+#endif
+#include <RadioLib.h>
+#include <helpers/radiolib/RadioLibWrappers.h>
+#include <helpers/radiolib/CustomSX1262Wrapper.h>
+
 #include "FlipperLoraModuleBoard.h"
-#include "meshcore_radio_wrapper.h"
 
 extern FlipperLoraModuleBoard board;
-extern FlipperLoraModuleWrapper radio_driver;
+extern CustomSX1262Wrapper radio_driver;
 extern VolatileRTCClock rtc_clock;
 extern SensorManager sensors;
 

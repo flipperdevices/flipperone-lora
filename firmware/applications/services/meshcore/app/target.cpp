@@ -3,30 +3,22 @@
 #include <Arduino.h>
 
 FlipperLoraModuleBoard board;
-FlipperLoraModuleWrapper radio_driver;
+
+/* RadioLib facade: pins and the physical SX1262 live on core 0; this object
+ * graph only reaches it through the mesh IPC radio API. */
+static ArduinoHal radio_hal(SPI);
+static Module radio_module(&radio_hal, RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC);
+static CustomSX1262 radio(&radio_module);
+CustomSX1262Wrapper radio_driver(radio, board);
 
 VolatileRTCClock rtc_clock;
 SensorManager sensors;
 
 bool radio_init(void) {
-    return radio_driver.hwInit();
+    return radio.std_init();
 }
 
-namespace {
-
-class MeshcoreRadioRng : public mesh::RNG {
-public:
-    void random(uint8_t* dest, size_t sz) override {
-        radio_driver.randomBytes(dest, sz);
-        for(size_t i = 0; i < sz; i++) {
-            dest[i] ^= (uint8_t)(::random(0, 256) & 0xFF);
-        }
-    }
-};
-
-} // namespace
-
 mesh::LocalIdentity radio_new_identity(void) {
-    MeshcoreRadioRng rng;
+    RadioNoiseListener rng(radio);
     return mesh::LocalIdentity(&rng);
 }
