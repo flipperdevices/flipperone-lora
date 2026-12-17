@@ -105,11 +105,7 @@ static void rpc_handle_get_config(RpcService* instance, flipperone_radio_modem_R
     Sx1262Status status = radio_service_get_config(instance->radio, &config);
     response->status = rpc_status_from_sx1262(status);
     if(status == Sx1262StatusOk) {
-        rpc_config_to_proto(&config, &response->response.radio_config.config);
-
-        FhssConfig fhss;
-        radio_service_fhss_get_config(instance->radio, &fhss);
-        rpc_fhss_to_proto(&fhss, &response->response.radio_config.config);
+        radio_proto_config_to(&config, &response->response.radio_config.config);
     }
 }
 
@@ -123,31 +119,9 @@ static void rpc_handle_set_config(
     }
 
     Sx1262Config config;
-    rpc_config_from_proto(&request->request.set_radio_config.config, &config);
-
-    /* validate the hop schedule before anything is applied, so a bad grid
-     * cannot leave the radio configured but hopping refused */
-    FhssConfig fhss;
-    rpc_fhss_from_proto(&request->request.set_radio_config.config, &fhss);
-    if(!fhss_config_validate(&fhss)) {
-        response->status = flipperone_radio_modem_Status_STATUS_INVALID_PARAMETER;
-        snprintf(
-            response->error,
-            sizeof(response->error),
-            "invalid hop schedule: channels %u..%u, freq_min < freq_max, hop_packets %u..%u",
-            (unsigned)FHSS_CHANNELS_MIN,
-            (unsigned)FHSS_CHANNELS_MAX,
-            (unsigned)FHSS_HOP_PACKETS_MIN,
-            (unsigned)FHSS_HOP_PACKETS_MAX);
-        return;
-    }
+    radio_proto_config_from(&request->request.set_radio_config.config, &config);
 
     Sx1262Status status = radio_service_configure(instance->radio, &config);
-    if(status == Sx1262StatusOk) {
-        /* configure stops all radio activity, so hopping starts on the next
-         * RxStart or Send */
-        status = radio_service_fhss_configure(instance->radio, &fhss);
-    }
 
     response->status = rpc_status_from_sx1262(status);
     if(status != Sx1262StatusOk) {

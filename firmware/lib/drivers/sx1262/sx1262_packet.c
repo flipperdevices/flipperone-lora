@@ -17,16 +17,7 @@ Sx1262Status sx1262_standby(Sx1262* instance) {
     status = sx1262_io_write_command(instance, SX1262_CMD_NOP, NULL, 0);
     if(status != Sx1262StatusOk) return status;
 
-    /* XOSC standby keeps the reference clock (and the TCXO on DIO3) alive, which
-     * is what makes a fast turn-around possible: leaving STDBY_RC restarts the
-     * TCXO and costs its whole start-up delay on the next Rx/Tx. */
-    uint8_t mode = instance->keep_xtal_on ? SX1262_STANDBY_XOSC : SX1262_STANDBY_RC;
-    return sx1262_io_write_command(instance, SX1262_CMD_SET_STANDBY, &mode, 1);
-}
-
-void sx1262_set_fast_turnaround(Sx1262* instance, bool enabled) {
-    assert(instance != NULL);
-    instance->keep_xtal_on = enabled;
+    return sx1262_io_write_command(instance, SX1262_CMD_SET_STANDBY, &(uint8_t){SX1262_STANDBY_RC}, 1);
 }
 
 Sx1262Status sx1262_sleep(Sx1262* instance) {

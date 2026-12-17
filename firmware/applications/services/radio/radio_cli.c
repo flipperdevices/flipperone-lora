@@ -29,8 +29,6 @@ void radio_cli_print_usage(void) {
     printf("  Print received packets; no arguments listens until Ctrl+C\r\n");
     printf("radio test <cw|preamble|stop>\r\n");
     printf("  Continuous unmodulated carrier or infinite preamble for RF tests\r\n");
-    printf("radio fhss [on|off|freq_min|freq_max|channels|seed|packets ...]\r\n");
-    printf("  Frequency hopping schedule; no arguments prints it\r\n");
     printf("radio noise\r\n");
     printf("  Measure the channel level (noise floor) and print it\r\n");
     printf("radio frontend [on|off|lna <on|off>|filter <auto|isolate|915|868|bypass>]\r\n");
@@ -170,20 +168,6 @@ static void radio_cli_command_noise(PipeSide* pipe, RadioService* radio, FuriStr
 static void radio_cli_command_info(PipeSide* pipe, RadioService* radio) {
     UNUSED(pipe);
     radio_cli_print_stats(radio);
-
-    FhssConfig fhss;
-    FhssState state;
-    radio_service_fhss_get_config(radio, &fhss);
-    radio_service_fhss_get_state(radio, &state);
-    printf(
-        "FHSS\t\t: %s%s, slot %u/%u, channel %u @ %lu Hz, %lu hops\r\n",
-        fhss.enabled ? "on" : "off",
-        (fhss.enabled && state.running) ? (state.locked ? ", locked" : ", hunting") : "",
-        state.index,
-        state.sequence_length,
-        state.channel,
-        (unsigned long)state.frequency,
-        (unsigned long)state.hops);
 }
 
 static void radio_cli_command_get(PipeSide* pipe, RadioService* radio) {
@@ -199,14 +183,12 @@ static void radio_cli_command_get(PipeSide* pipe, RadioService* radio) {
 
 static void radio_cli_print_rx_event(const RadioEvent* event) {
     printf(
-        "RX #%lu ch%u %luHz %uB rssi=%.1f dBm snr=%.2f dB ferr=%ld Hz crc=%s: ",
-        event->rx.sequence,
-        event->rx.channel,
-        (unsigned long)event->rx.frequency,
+        "RX #%lu %uB rssi=%.1f dBm snr=%.2f dB ferr=%ld Hz crc=%s: ",
+        (unsigned long)event->rx.sequence,
         (unsigned int)event->rx.length,
         (double)event->rx.rssi,
         (double)event->rx.snr,
-        event->rx.frequency_error,
+        (long)event->rx.frequency_error,
         event->rx.crc_ok ? "ok" : "bad");
     radio_cli_print_hex(event->rx.data, event->rx.length);
     printf("\r\n");
@@ -489,8 +471,6 @@ void radio_cli(PipeSide* pipe, FuriString* args, void* context) {
             radio_cli_command_regs(radio, args);
         } else if(furi_string_equal_str(subcommand, "test")) {
             radio_cli_command_test(radio, args);
-        } else if(furi_string_equal_str(subcommand, "fhss")) {
-            radio_cli_command_fhss(pipe, radio, args);
         } else if(furi_string_equal_str(subcommand, "noise")) {
             radio_cli_command_noise(pipe, radio, args);
         } else if(furi_string_equal_str(subcommand, "frontend")) {

@@ -81,8 +81,6 @@ static void rpc_rx_packet_to_proto(const RadioEvent* event, flipperone_radio_mod
     rx->timestamp = event->timestamp_ms;
     rx->crc_ok = event->rx.crc_ok;
     rx->sequence = event->rx.sequence;
-    rx->channel = event->rx.channel;
-    rx->frequency = event->rx.frequency;
 }
 
 static void rpc_tx_done_to_proto(const RadioEvent* event, flipperone_radio_modem_Frame* frame) {
@@ -109,8 +107,10 @@ static void rpc_radio_event_received(FuriEventLoopObject* object, void* context)
 
     if(event.type == RadioEventPacketReceived) {
         rpc_rx_packet_to_proto(&event, &frame);
-    } else {
+    } else if(event.type == RadioEventPacketSent) {
         rpc_tx_done_to_proto(&event, &frame);
+    } else {
+        return;
     }
 
     rpc_send_frame(instance, &frame);

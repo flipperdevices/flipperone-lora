@@ -10,6 +10,8 @@
  */
 #include "radio_i.h"
 
+#include <mesh_backend/mesh_settings.h>
+
 #include <furi_hal.h>
 #include <furi_hal_gpio.h>
 
@@ -37,7 +39,6 @@ void radio_service_set_state(RadioService* instance, RadioState state) {
 }
 
 void radio_service_clear_activity(RadioService* instance) {
-    radio_fhss_stop(instance);
     /* a new configuration is a new channel: measure the floor again */
     radio_noise_restart(&instance->noise);
     instance->noise_probe = false;
@@ -77,6 +78,9 @@ static void radio_service_cmd_configure(RadioService* instance, RadioCommand* co
         instance->config = command->config;
         /* the board filters follow the carrier */
         radio_frontend_set_frequency(command->config.frequency);
+        if(!mesh_settings_radio_save(&instance->config)) {
+            FURI_LOG_W(RADIO_TAG, "Failed to save radio settings");
+        }
     }
 }
 
@@ -91,10 +95,7 @@ static void radio_service_cmd_send(RadioService* instance, RadioCommand* command
     command->send.queue_depth = instance->tx_count;
     command->status = Sx1262StatusOk;
 
-    if(instance->fhss_config.enabled) {
-        /* the hop engine transmits the queue, one packet per slot */
-        radio_fhss_start(instance);
-    } else if(!instance->tx_active) {
+    if(!instance->tx_active) {
         radio_service_start_next_tx(instance);
     }
 }
@@ -110,16 +111,6 @@ static void radio_service_cmd_rx_start(RadioService* instance, RadioCommand* com
     instance->rx_timeout_ms = command->rx_start.timeout_ms;
     command->status = Sx1262StatusOk;
 
-    if(instance->fhss_config.enabled) {
-        /* hopping owns the timing: the receiver listens continuously and the
-         * hops are driven by the packets, so no chip timeout is armed */
-        instance->rx_timeout_ms = 0;
-        instance->rx_single = false;
-        radio_fhss_start(instance);
-        radio_service_set_state(instance, RadioStateRx);
-        return;
-    }
-
     if(instance->state != RadioStateTx) {
         command->status = radio_service_start_rx(instance);
     }
@@ -127,7 +118,6 @@ static void radio_service_cmd_rx_start(RadioService* instance, RadioCommand* com
 
 static void radio_service_cmd_rx_stop(RadioService* instance, RadioCommand* command) {
     instance->rx_enabled = false;
-    radio_fhss_stop(instance);
 
     if(instance->state == RadioStateRx) {
         command->status = sx1262_standby(instance->radio);
@@ -248,19 +238,6 @@ static void radio_service_cmd_get_stats(RadioService* instance, RadioCommand* co
     instance->stats.state = instance->state;
     instance->stats.uptime_ms = furi_get_tick();
     instance->stats.tx_queue_depth = instance->tx_count;
-    if(instance->fhss_running || instance->fhss_config.enabled) {
-        instance->stats.fhss_index = instance->fhss_index;
-        instance->stats.fhss_channel = instance->fhss_channel;
-        instance->stats.fhss_frequency = instance->fhss_frequency;
-        instance->stats.fhss_hops = instance->fhss_hops;
-        instance->stats.fhss_locked = instance->fhss_locked;
-    } else {
-        instance->stats.fhss_index = 0;
-        instance->stats.fhss_channel = 0xFF;
-        instance->stats.fhss_frequency = sx1262_get_config(instance->radio)->frequency;
-        instance->stats.fhss_hops = 0;
-        instance->stats.fhss_locked = false;
-    }
     command->stats = instance->stats;
     command->status = Sx1262StatusOk;
 }
@@ -335,20 +312,6 @@ static Sx1262Status radio_service_command_execute(RadioService* instance, RadioC
                 instance->rx_enabled = false;
             }
         }
-        break;
-
-    case RadioCommandTypeFhssConfigure:
-        command->status = radio_fhss_configure(instance, &command->fhss);
-        if(command->status == Sx1262StatusOk && (instance->rx_enabled || instance->tx_count > 0)) {
-            /* the schedule changed while the radio was in use: restart the
-             * engine on the new one instead of leaving the radio parked */
-            radio_fhss_start(instance);
-        }
-        break;
-
-    case RadioCommandTypeFhssGetConfig:
-        command->fhss = instance->fhss_config;
-        command->status = Sx1262StatusOk;
         break;
 
     case RadioCommandTypeResetStats:
@@ -443,24 +406,6 @@ static void radio_service_irq_handler(FuriEventLoopObject* object, void* context
     }
 }
 
-/** The hop timer and the received packets only wake the loop, the hop itself
- *  runs in this thread so that SPI stays serialized with the command queue and
- *  the DIO1 handler */
-static void radio_service_hop_handler(FuriEventLoopObject* object, void* context) {
-    UNUSED(object);
-    RadioService* instance = context;
-
-    uint32_t flags = furi_event_flag_get(instance->hop_flag);
-    furi_event_flag_clear(instance->hop_flag, flags);
-
-    if((flags & RADIO_EVENT_FLAG_HOP) != 0) {
-        /* a packet arrived: the receiver follows it one hop later */
-        radio_fhss_packet_hop(instance);
-    } else if((flags & RADIO_EVENT_FLAG_SLOT) != 0) {
-        radio_fhss_slot(instance);
-    }
-}
-
 /* ---------------------------------------------------------------- */
 /* Service thread                                                   */
 /* ---------------------------------------------------------------- */
@@ -493,14 +438,7 @@ static RadioService* radio_service_alloc(void) {
     instance->radio = sx1262_alloc(radio_bus_get());
     furi_check(instance->radio);
 
-    radio_fhss_init(instance);
     radio_noise_init(instance);
-    furi_event_loop_subscribe_event_flag(
-        instance->event_loop,
-        instance->hop_flag,
-        FuriEventLoopEventIn | FuriEventLoopEventFlagEdge,
-        radio_service_hop_handler,
-        instance);
 
     radio_service_get_default_config(&instance->config, Sx1262ModulationLora);
 
@@ -524,12 +462,44 @@ static void radio_service_bringup(RadioService* instance) {
     }
 }
 
+static void radio_service_load_settings(RadioService* instance) {
+    Sx1262Config config;
+    if(mesh_settings_radio_load(&config)) {
+        radio_service_apply_board_config(&config);
+        if(radio_service_config_within_board_limits(&config) &&
+           (sx1262_config_validate(&config) == Sx1262StatusOk)) {
+            instance->config = config;
+        } else {
+            FURI_LOG_W(RADIO_TAG, "Stored radio settings outside board limits, using defaults");
+        }
+    }
+
+    RadioFrontendMode fe_mode;
+    RadioFrontendMode lna_mode;
+    bool filter_auto;
+    RadioFrontendFilter filter;
+    if(mesh_settings_frontend_load(&fe_mode, &lna_mode, &filter_auto, &filter)) {
+        radio_frontend_set_fe_mode(fe_mode);
+        radio_frontend_set_lna_mode(lna_mode);
+        if(filter_auto) {
+            radio_frontend_set_auto_filter(true);
+        } else {
+            radio_frontend_set_filter(filter);
+        }
+    }
+}
+
 int32_t radio_srv(void* context) {
     UNUSED(context);
+
+    /* The settings file lock lives for the whole firmware run; allocate it
+     * before this service can read /settings.conf. */
+    mesh_settings_init();
 
     RadioService* instance = radio_service_alloc();
 
     radio_frontend_init();
+    radio_service_load_settings(instance);
     radio_service_bringup(instance);
 
     furi_hal_gpio_add_int_callback(&gpio_sx1262_dio1, GpioConditionRise, radio_service_irq_callback, instance);
@@ -731,31 +701,6 @@ void radio_service_reset_stats(RadioService* instance) {
     radio_service_request(instance, &command);
 }
 
-Sx1262Status radio_service_fhss_configure(RadioService* instance, const FhssConfig* config) {
-    furi_check(instance);
-    furi_check(config);
-
-    RadioCommand command = {
-        .type = RadioCommandTypeFhssConfigure,
-    };
-    command.fhss = *config;
-    return radio_service_request(instance, &command);
-}
-
-void radio_service_fhss_get_config(RadioService* instance, FhssConfig* config) {
-    furi_check(instance);
-    furi_check(config);
-
-    RadioCommand command = {
-        .type = RadioCommandTypeFhssGetConfig,
-    };
-    if(radio_service_request(instance, &command) == Sx1262StatusOk) {
-        *config = command.fhss;
-    } else {
-        fhss_config_defaults(config);
-    }
-}
-
 Sx1262Status radio_service_external_enter(RadioService* instance, RadioServiceDio1Hook hook, void* context) {
     furi_check(instance);
     furi_check(hook);
@@ -780,21 +725,4 @@ Sx1262Status radio_service_external_exit(RadioService* instance) {
 bool radio_service_is_external(RadioService* instance) {
     furi_check(instance);
     return instance->external_mode;
-}
-
-void radio_service_fhss_get_state(RadioService* instance, FhssState* state) {
-    furi_check(instance);
-    furi_check(state);
-
-    RadioStats stats;
-    radio_service_get_stats(instance, &stats);
-
-    state->running = instance->fhss_running;
-    state->locked = stats.fhss_locked;
-    state->index = stats.fhss_index;
-    state->sequence_length = instance->fhss_length;
-    state->channel = stats.fhss_channel;
-    state->frequency = stats.fhss_frequency;
-    state->hops = stats.fhss_hops;
-    state->slot_ms = instance->fhss_slot_ms;
 }

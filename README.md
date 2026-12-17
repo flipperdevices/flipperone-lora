@@ -29,9 +29,11 @@ mode                    # print the current mode and backend state
 - Switching stops the active protocol before starting another one. `mode raw`
   returns the radio to direct control and restores RPC/CLI modem operations.
 - The selected mode is stored in `/settings.conf` on the shared littlefs
-  partition and restored at boot before the CLI shell is enabled. A missing or
-  invalid entry selects `raw`. Because the setting is persistent, the reboot
-  Meshtastic performs after a settings change comes back into Meshtastic mode.
+  partition and restored at boot before the CLI shell is enabled. The same file
+  also stores the direct-mode radio configuration and front-end overrides
+  (see the filesystem/settings section below). A missing or invalid mode entry
+  selects `raw`. Because the setting is persistent, the reboot Meshtastic
+  performs after a settings change comes back into Meshtastic mode.
 - While a mesh protocol is active, the main CLI refuses `radio` and `gpio`
   commands, and RPC requests other than the four listed above return
   `STATUS_BUSY`. Switch back to `raw` from the main CLI to use the direct modem
@@ -105,7 +107,7 @@ firmware/
     applications.c        service registry and CLI command registration
     services/
       usb/                TinyUSB device task
-      radio/              core 0 radio service: SX1262 driver state, TX/RX/FHSS,
+      radio/              core 0 radio service: SX1262 driver state, TX/RX,
                           front-end, configuration, CLI
       rpc/                protobuf RPC service on CDC 0
       cli/                main CLI shell on CDC 1, `mode` command, GPIO command
@@ -206,11 +208,25 @@ disables XIP.
   app-visible path under that root, creates the root directory on
   `LittleFS.begin()`, rejects `..` traversal, and scopes `LittleFS.format()` to
   the app's subtree so one protocol cannot see, modify or erase another's files.
-- `/settings.conf` at the partition root, outside the protocol roots, stores
-  plain `key=value` lines; the current key is `mode=raw|meshcore|meshtastic`.
-  It is read at boot with `mesh_lfs_begin(false)` (never formatting just to
-  read) and written only from core 0 while core 1 is stopped; unknown keys are
-  preserved. It survives rooted formats because those clear only the active
+- `/settings.conf` at the partition root, outside the protocol roots, is a
+  binary `flipperone.radio_modem.DeviceSettings` protobuf message from
+  `protobuf/radio_modem.proto`:
+  - `version = 1`;
+  - `mode` is `raw`, `meshcore` or `meshtastic`;
+  - `radio` is the existing `RadioConfig` message, reusing the same schema as
+    RPC;
+  - `frontend` is `FrontendConfig` with the front-end/LNA modes (`auto`, `on`,
+    `off`) and the filter selection (`auto` plus the manual filter value).
+
+  Radio configuration changes are written by the radio service after a
+  successful direct-mode configure operation; `radio frontend` changes are
+  written by the CLI. Each save reads the current settings, updates its field
+  and writes the whole protobuf back, so the other sections survive. The file is
+  read at boot with `mesh_lfs_begin(false)` (never formatting just to read) and
+  written only from core 0 while core 1 is stopped. Stored radio settings are
+  validated against the board window and the SX1262 driver limits before being
+  applied; an invalid or missing radio entry falls back to the board defaults.
+  `/settings.conf` survives rooted formats because those clear only the active
   app's directory.
 - Because the firmware executes from XIP flash, core 0 parks core 1 in a
   RAM-resident wait loop before erasing or programming flash (or uses the
@@ -279,13 +295,9 @@ is:
 - RF test modes generate an unmodulated carrier (`radio test cw`) or an infinite
   preamble (`radio test preamble`) until `radio test stop`; `Send`/`RxStart` are
   refused while a test transmission runs.
-- Frequency hopping (`FhssConfig` in `RadioConfig`): channel grid between
-  `freq_min` and `freq_max` with 2..64 evenly spaced channels, seeded hop order
-  derived identically at both ends (no over-the-air sync payload), and
-  `hop_packets` 1..255 packets per channel before hopping. The hop order is a
-  seeded permutation of the grid starting on the sync channel. `RadioStats`
-  reports `fhss_index`, `fhss_channel`, `fhss_frequency`, `fhss_hops` and
-  `fhss_locked`; `RxPacket` carries the channel and frequency of each packet.
+- Direct-mode radio configuration and `radio frontend` overrides are saved
+  to `/settings.conf` automatically and restored when the radio service starts;
+  see the filesystem/settings section below for the storage format.
 - GFSK hardware addressing is not implemented; filtering by address is left to
   the host.
 
@@ -308,8 +320,6 @@ radio send <hex>                - send one raw packet (1..255 bytes)
 radio rx [start [timeout_ms] [single] | stop]
                                 - receive and print packets; no args listens until Ctrl+C
 radio test <cw|preamble|stop>   - unmodulated carrier / infinite preamble
-radio fhss [on|off|freq_min <hz>|freq_max <hz>|channels <n>|seed <n>|packets <n>]
-                                - frequency hopping schedule and engine state
 radio noise                     - measure and print the channel level
 radio frontend [on|off|auto|lna <on|off|auto>|filter <auto|isolate|915|868|bypass>]
                                 - receive front-end, LNA and band filters

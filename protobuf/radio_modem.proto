@@ -114,20 +114,6 @@ message FskConfig {
     uint32 whitening_seed = 11;
 }
 
-// Frequency hopping schedule. The channel grid is derived from
-// [freq_min, freq_max] and the hop order from the seed, so both link ends
-// generate the same sequence without exchanging it: one permutation of the
-// grid, the sync channel first. The radio hops after `hop_packets` packets on
-// a channel - one packet slot is the airtime plus a small turn-around.
-message FhssConfig {
-    bool enabled = 1;
-    uint32 freq_min = 2; // Hz, frequency of channel 0
-    uint32 freq_max = 3; // Hz, frequency of channel channels - 1
-    uint32 channels = 4; // 2..64, evenly spaced over [freq_min, freq_max]
-    uint32 seed = 5; // hop sequence seed, must match on both ends
-    uint32 hop_packets = 6; // 1..255, packets sent on one channel before hopping
-}
-
 // Full SX1262 radio configuration. Applied atomically.
 // Fixed by the board design and therefore not part of the protocol:
 // TCXO voltage/delay, regulator mode, DIO2 TX enable, the PA configuration
@@ -147,7 +133,7 @@ message RadioConfig {
         LoraConfig lora = 16;
         FskConfig fsk = 17;
     }
-    FhssConfig fhss = 18;
+    reserved 18;
 }
 
 // Radio counters and last measurement values.
@@ -169,11 +155,7 @@ message RadioStats {
     sint32 frequency_error = 15; // Hz, last received LoRa packet
     uint32 last_rx_timestamp = 16; // ms since boot
     uint32 rx_header_errors = 17; // LoRa/GFSK header (sync word / length) errors
-    uint32 fhss_index = 18; // position in the hop sequence
-    uint32 fhss_channel = 19; // channel index of the current slot, 0xFF when off
-    uint32 fhss_frequency = 20; // carrier of the current slot, Hz
-    uint32 fhss_hops = 21; // slots served since the hop engine started
-    bool fhss_locked = 22; // receiver is aligned with the transmitter
+    reserved 18 to 22;
     sint32 noise_floor_dbm = 23; // dBm, the level the receiver hears, averaged over a window; 0 until measured
 }
 
@@ -186,8 +168,7 @@ message RxPacket {
     uint32 timestamp = 5; // ms since boot
     bool crc_ok = 6;
     uint32 sequence = 7; // running counter, increments per received packet
-    uint32 channel = 8; // FHSS channel index, 0xFF when hopping is off
-    uint32 frequency = 9; // carrier the packet was received on, Hz
+    reserved 8, 9;
 }
 
 // Transmission completion notification, pushed as an event.
@@ -350,4 +331,41 @@ message Frame {
         Response response = 2;
         Event event = 3;
     }
+}
+
+// Persistent device settings, stored as a binary protobuf in /settings.conf.
+// This message is not part of the RPC wire protocol; it reuses RadioConfig so
+// the stored radio settings share the RPC schema.
+
+enum DeviceMode {
+    DEVICE_MODE_RAW = 0;
+    DEVICE_MODE_MESHCORE = 1;
+    DEVICE_MODE_MESHTASTIC = 2;
+}
+
+enum FrontendMode {
+    FRONTEND_MODE_AUTO = 0;
+    FRONTEND_MODE_ON = 1;
+    FRONTEND_MODE_OFF = 2;
+}
+
+enum FrontendFilter {
+    FRONTEND_FILTER_ISOLATE = 0;
+    FRONTEND_FILTER_915 = 1;
+    FRONTEND_FILTER_868 = 2;
+    FRONTEND_FILTER_BYPASS = 3;
+}
+
+message FrontendConfig {
+    FrontendMode fe_mode = 1;
+    FrontendMode lna_mode = 2;
+    bool filter_auto = 3;
+    FrontendFilter filter = 4;
+}
+
+message DeviceSettings {
+    uint32 version = 1; // format version, currently 1
+    DeviceMode mode = 2;
+    RadioConfig radio = 3;
+    FrontendConfig frontend = 4;
 }

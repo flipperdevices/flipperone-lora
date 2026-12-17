@@ -454,7 +454,6 @@ add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/cli)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/containers)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/drivers)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/framing)
-add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/fhss)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/lib/protobuf)
 
 # Add the standard library to the build
@@ -477,7 +476,6 @@ target_link_libraries(${PROJECT_NAME}
     containers
     drivers
     framing
-    fhss
     protobuf
     freertos
     mlib

@@ -6,6 +6,7 @@
 #include <mesh_backend/mesh_settings.h>
 #include <meshcore/meshcore.h>
 #include <meshtastic/meshtastic.h>
+#include <radio/radio.h>
 
 #include <string.h>
 
@@ -148,6 +149,13 @@ static void cli_command_mode_switch(MeshBackend* backend, const char* target) {
 }
 
 void cli_command_mode_restore(void) {
+    /* Wait for the radio service to finish loading /settings.conf (it creates
+     * RECORD_RADIO only after applying the stored radio/front-end settings),
+     * then restore the stored mode before the CLI shell accepts commands. */
+    RadioService* radio = furi_record_open(RECORD_RADIO);
+    UNUSED(radio);
+    furi_record_close(RECORD_RADIO);
+
     const MeshMode mode = mesh_settings_mode_load();
     const MeshBackendApp* app = cli_command_mode_app_for(mode);
     if(app == NULL) {

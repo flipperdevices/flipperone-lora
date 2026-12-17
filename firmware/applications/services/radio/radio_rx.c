@@ -30,12 +30,6 @@ void radio_service_rx_event(RadioService* instance, uint16_t irq) {
         instance->stats.rx_header_errors++;
     }
 
-    if((irq & (SX1262_IRQ_CRC_ERROR | SX1262_IRQ_HEADER_ERROR)) != 0 && instance->fhss_running) {
-        /* a corrupt packet still means the transmitter is on this channel: the
-         * next packet will be on the next channel, so keep the hop cadence */
-        radio_fhss_on_packet_boundary(instance);
-    }
-
     if((irq & SX1262_IRQ_RX_DONE) == 0) {
         return;
     }
@@ -57,10 +51,6 @@ void radio_service_rx_event(RadioService* instance, uint16_t irq) {
         event.rx.frequency_error = rx_status.frequency_error;
         event.rx.crc_ok = true;
         event.rx.sequence = instance->rx_sequence++;
-        /* the driver keeps the live carrier, so a hopped packet reports the
-         * channel it actually arrived on */
-        event.rx.channel = instance->fhss_running ? instance->fhss_channel : 0xFF;
-        event.rx.frequency = sx1262_get_config(instance->radio)->frequency;
 
         instance->stats.rx_packets++;
         instance->stats.rx_bytes += length;
@@ -69,7 +59,6 @@ void radio_service_rx_event(RadioService* instance, uint16_t irq) {
         instance->stats.frequency_error = rx_status.frequency_error;
         instance->stats.last_rx_timestamp = event.timestamp_ms;
 
-        radio_fhss_on_rx_packet(instance, length);
         radio_service_publish(instance, &event);
     } else {
         instance->stats.rx_dropped++;
@@ -79,6 +68,5 @@ void radio_service_rx_event(RadioService* instance, uint16_t irq) {
         /* the radio leaves Rx automatically, update the state */
         instance->rx_enabled = false;
         radio_service_set_state(instance, RadioStateIdle);
-        radio_fhss_stop(instance);
     }
 }

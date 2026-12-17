@@ -340,7 +340,7 @@ Sx1262Status sx1262_set_frequency(Sx1262* instance, uint32_t frequency) {
     Sx1262Status status = sx1262_standby(instance);
     if(status != Sx1262StatusOk) return status;
 
-    /* the image calibration depends on the band only, so a hop inside the
+    /* the image calibration depends on the band only, so a retune inside the
      * configured band costs one SetRfFrequency command */
     uint8_t band = sx1262_image_band(frequency);
     if(band != instance->calibrated_band) {

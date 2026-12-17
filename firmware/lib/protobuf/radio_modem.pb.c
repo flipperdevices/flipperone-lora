@@ -12,9 +12,6 @@ PB_BIND(flipperone_radio_modem_LoraConfig, flipperone_radio_modem_LoraConfig, AU
 PB_BIND(flipperone_radio_modem_FskConfig, flipperone_radio_modem_FskConfig, AUTO)
 
 
-PB_BIND(flipperone_radio_modem_FhssConfig, flipperone_radio_modem_FhssConfig, AUTO)
-
-
 PB_BIND(flipperone_radio_modem_RadioConfig, flipperone_radio_modem_RadioConfig, AUTO)
 
 
@@ -100,6 +97,18 @@ PB_BIND(flipperone_radio_modem_Event, flipperone_radio_modem_Event, 2)
 
 
 PB_BIND(flipperone_radio_modem_Frame, flipperone_radio_modem_Frame, 2)
+
+
+PB_BIND(flipperone_radio_modem_FrontendConfig, flipperone_radio_modem_FrontendConfig, AUTO)
+
+
+PB_BIND(flipperone_radio_modem_DeviceSettings, flipperone_radio_modem_DeviceSettings, AUTO)
+
+
+
+
+
+
 
 
 
