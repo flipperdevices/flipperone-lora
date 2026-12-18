@@ -15,6 +15,9 @@ void furi_hal_os_init(void);
  */
 void furi_hal_os_tick(void);
 
+/** Total time core 0 spent asleep in the idle task, us */
+uint64_t furi_hal_os_get_idle_us(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -100,6 +100,12 @@ typedef enum _flipperone_radio_modem_FrontendFilter {
     flipperone_radio_modem_FrontendFilter_FRONTEND_FILTER_BYPASS = 3
 } flipperone_radio_modem_FrontendFilter;
 
+typedef enum _flipperone_radio_modem_PowerSleep {
+    flipperone_radio_modem_PowerSleep_POWER_SLEEP_WFI = 0,
+    flipperone_radio_modem_PowerSleep_POWER_SLEEP_DEEP = 1,
+    flipperone_radio_modem_PowerSleep_POWER_SLEEP_OFF = 2
+} flipperone_radio_modem_PowerSleep;
+
 /* Struct definitions */
 /* LoRa modulation and packet parameters. */
 typedef struct _flipperone_radio_modem_LoraConfig {
@@ -375,6 +381,11 @@ typedef struct _flipperone_radio_modem_FrontendConfig {
     flipperone_radio_modem_FrontendFilter filter;
 } flipperone_radio_modem_FrontendConfig;
 
+typedef struct _flipperone_radio_modem_PowerConfig {
+    flipperone_radio_modem_PowerSleep sleep;
+    uint32_t clock_mhz; /* 0 = board default (48 MHz) */
+} flipperone_radio_modem_PowerConfig;
+
 typedef struct _flipperone_radio_modem_DeviceSettings {
     uint32_t version; /* format version, currently 1 */
     flipperone_radio_modem_DeviceMode mode;
@@ -382,6 +393,8 @@ typedef struct _flipperone_radio_modem_DeviceSettings {
     flipperone_radio_modem_RadioConfig radio;
     bool has_frontend;
     flipperone_radio_modem_FrontendConfig frontend;
+    bool has_power;
+    flipperone_radio_modem_PowerConfig power;
 } flipperone_radio_modem_DeviceSettings;
 
 
@@ -434,6 +447,10 @@ extern "C" {
 #define _flipperone_radio_modem_FrontendFilter_MAX flipperone_radio_modem_FrontendFilter_FRONTEND_FILTER_BYPASS
 #define _flipperone_radio_modem_FrontendFilter_ARRAYSIZE ((flipperone_radio_modem_FrontendFilter)(flipperone_radio_modem_FrontendFilter_FRONTEND_FILTER_BYPASS+1))
 
+#define _flipperone_radio_modem_PowerSleep_MIN flipperone_radio_modem_PowerSleep_POWER_SLEEP_WFI
+#define _flipperone_radio_modem_PowerSleep_MAX flipperone_radio_modem_PowerSleep_POWER_SLEEP_OFF
+#define _flipperone_radio_modem_PowerSleep_ARRAYSIZE ((flipperone_radio_modem_PowerSleep)(flipperone_radio_modem_PowerSleep_POWER_SLEEP_OFF+1))
+
 #define flipperone_radio_modem_LoraConfig_coding_rate_ENUMTYPE flipperone_radio_modem_LoraCodingRate
 
 #define flipperone_radio_modem_FskConfig_shaping_ENUMTYPE flipperone_radio_modem_FskShaping
@@ -478,6 +495,8 @@ extern "C" {
 #define flipperone_radio_modem_FrontendConfig_lna_mode_ENUMTYPE flipperone_radio_modem_FrontendMode
 #define flipperone_radio_modem_FrontendConfig_filter_ENUMTYPE flipperone_radio_modem_FrontendFilter
 
+#define flipperone_radio_modem_PowerConfig_sleep_ENUMTYPE flipperone_radio_modem_PowerSleep
+
 #define flipperone_radio_modem_DeviceSettings_mode_ENUMTYPE flipperone_radio_modem_DeviceMode
 
 
@@ -514,7 +533,8 @@ extern "C" {
 #define flipperone_radio_modem_Event_init_default {0, {flipperone_radio_modem_RxPacket_init_default}}
 #define flipperone_radio_modem_Frame_init_default {0, {flipperone_radio_modem_Request_init_default}}
 #define flipperone_radio_modem_FrontendConfig_init_default {_flipperone_radio_modem_FrontendMode_MIN, _flipperone_radio_modem_FrontendMode_MIN, 0, _flipperone_radio_modem_FrontendFilter_MIN}
-#define flipperone_radio_modem_DeviceSettings_init_default {0, _flipperone_radio_modem_DeviceMode_MIN, false, flipperone_radio_modem_RadioConfig_init_default, false, flipperone_radio_modem_FrontendConfig_init_default}
+#define flipperone_radio_modem_PowerConfig_init_default {_flipperone_radio_modem_PowerSleep_MIN, 0}
+#define flipperone_radio_modem_DeviceSettings_init_default {0, _flipperone_radio_modem_DeviceMode_MIN, false, flipperone_radio_modem_RadioConfig_init_default, false, flipperone_radio_modem_FrontendConfig_init_default, false, flipperone_radio_modem_PowerConfig_init_default}
 #define flipperone_radio_modem_LoraConfig_init_zero {0, 0, _flipperone_radio_modem_LoraCodingRate_MIN, 0, 0, 0, 0, 0, 0}
 #define flipperone_radio_modem_FskConfig_init_zero {0, 0, 0, _flipperone_radio_modem_FskShaping_MIN, _flipperone_radio_modem_FskPreambleDetect_MIN, {0, {0}}, _flipperone_radio_modem_FskCrcType_MIN, 0, 0, 0, 0}
 #define flipperone_radio_modem_RadioConfig_init_zero {_flipperone_radio_modem_Modulation_MIN, 0, 0, _flipperone_radio_modem_PaRamp_MIN, 0, 0, 0, 0, 0, {flipperone_radio_modem_LoraConfig_init_zero}}
@@ -547,7 +567,8 @@ extern "C" {
 #define flipperone_radio_modem_Event_init_zero   {0, {flipperone_radio_modem_RxPacket_init_zero}}
 #define flipperone_radio_modem_Frame_init_zero   {0, {flipperone_radio_modem_Request_init_zero}}
 #define flipperone_radio_modem_FrontendConfig_init_zero {_flipperone_radio_modem_FrontendMode_MIN, _flipperone_radio_modem_FrontendMode_MIN, 0, _flipperone_radio_modem_FrontendFilter_MIN}
-#define flipperone_radio_modem_DeviceSettings_init_zero {0, _flipperone_radio_modem_DeviceMode_MIN, false, flipperone_radio_modem_RadioConfig_init_zero, false, flipperone_radio_modem_FrontendConfig_init_zero}
+#define flipperone_radio_modem_PowerConfig_init_zero {_flipperone_radio_modem_PowerSleep_MIN, 0}
+#define flipperone_radio_modem_DeviceSettings_init_zero {0, _flipperone_radio_modem_DeviceMode_MIN, false, flipperone_radio_modem_RadioConfig_init_zero, false, flipperone_radio_modem_FrontendConfig_init_zero, false, flipperone_radio_modem_PowerConfig_init_zero}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define flipperone_radio_modem_LoraConfig_spreading_factor_tag 1
@@ -675,10 +696,13 @@ extern "C" {
 #define flipperone_radio_modem_FrontendConfig_lna_mode_tag 2
 #define flipperone_radio_modem_FrontendConfig_filter_auto_tag 3
 #define flipperone_radio_modem_FrontendConfig_filter_tag 4
+#define flipperone_radio_modem_PowerConfig_sleep_tag 1
+#define flipperone_radio_modem_PowerConfig_clock_mhz_tag 2
 #define flipperone_radio_modem_DeviceSettings_version_tag 1
 #define flipperone_radio_modem_DeviceSettings_mode_tag 2
 #define flipperone_radio_modem_DeviceSettings_radio_tag 3
 #define flipperone_radio_modem_DeviceSettings_frontend_tag 4
+#define flipperone_radio_modem_DeviceSettings_power_tag 5
 
 /* Struct field encoding specification for nanopb */
 #define flipperone_radio_modem_LoraConfig_FIELDLIST(X, a) \
@@ -974,15 +998,23 @@ X(a, STATIC,   SINGULAR, UENUM,    filter,            4)
 #define flipperone_radio_modem_FrontendConfig_CALLBACK NULL
 #define flipperone_radio_modem_FrontendConfig_DEFAULT NULL
 
+#define flipperone_radio_modem_PowerConfig_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UENUM,    sleep,             1) \
+X(a, STATIC,   SINGULAR, UINT32,   clock_mhz,         2)
+#define flipperone_radio_modem_PowerConfig_CALLBACK NULL
+#define flipperone_radio_modem_PowerConfig_DEFAULT NULL
+
 #define flipperone_radio_modem_DeviceSettings_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   version,           1) \
 X(a, STATIC,   SINGULAR, UENUM,    mode,              2) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  radio,             3) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  frontend,          4)
+X(a, STATIC,   OPTIONAL, MESSAGE,  frontend,          4) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  power,             5)
 #define flipperone_radio_modem_DeviceSettings_CALLBACK NULL
 #define flipperone_radio_modem_DeviceSettings_DEFAULT NULL
 #define flipperone_radio_modem_DeviceSettings_radio_MSGTYPE flipperone_radio_modem_RadioConfig
 #define flipperone_radio_modem_DeviceSettings_frontend_MSGTYPE flipperone_radio_modem_FrontendConfig
+#define flipperone_radio_modem_DeviceSettings_power_MSGTYPE flipperone_radio_modem_PowerConfig
 
 extern const pb_msgdesc_t flipperone_radio_modem_LoraConfig_msg;
 extern const pb_msgdesc_t flipperone_radio_modem_FskConfig_msg;
@@ -1016,6 +1048,7 @@ extern const pb_msgdesc_t flipperone_radio_modem_Response_msg;
 extern const pb_msgdesc_t flipperone_radio_modem_Event_msg;
 extern const pb_msgdesc_t flipperone_radio_modem_Frame_msg;
 extern const pb_msgdesc_t flipperone_radio_modem_FrontendConfig_msg;
+extern const pb_msgdesc_t flipperone_radio_modem_PowerConfig_msg;
 extern const pb_msgdesc_t flipperone_radio_modem_DeviceSettings_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
@@ -1051,13 +1084,14 @@ extern const pb_msgdesc_t flipperone_radio_modem_DeviceSettings_msg;
 #define flipperone_radio_modem_Event_fields &flipperone_radio_modem_Event_msg
 #define flipperone_radio_modem_Frame_fields &flipperone_radio_modem_Frame_msg
 #define flipperone_radio_modem_FrontendConfig_fields &flipperone_radio_modem_FrontendConfig_msg
+#define flipperone_radio_modem_PowerConfig_fields &flipperone_radio_modem_PowerConfig_msg
 #define flipperone_radio_modem_DeviceSettings_fields &flipperone_radio_modem_DeviceSettings_msg
 
 /* Maximum encoded size of messages (where known) */
 #define FLIPPERONE_RADIO_MODEM_RADIO_MODEM_PB_H_MAX_SIZE flipperone_radio_modem_Frame_size
 #define flipperone_radio_modem_BootloaderRequest_size 0
 #define flipperone_radio_modem_DeviceInfo_size   116
-#define flipperone_radio_modem_DeviceSettings_size 109
+#define flipperone_radio_modem_DeviceSettings_size 119
 #define flipperone_radio_modem_Event_size        291
 #define flipperone_radio_modem_Frame_size        404
 #define flipperone_radio_modem_FrontendConfig_size 8
@@ -1068,6 +1102,7 @@ extern const pb_msgdesc_t flipperone_radio_modem_DeviceSettings_msg;
 #define flipperone_radio_modem_LoraConfig_size   34
 #define flipperone_radio_modem_PingRequest_size  258
 #define flipperone_radio_modem_PingResponse_size 258
+#define flipperone_radio_modem_PowerConfig_size  8
 #define flipperone_radio_modem_RadioConfigResponse_size 91
 #define flipperone_radio_modem_RadioConfig_size  89
 #define flipperone_radio_modem_RadioStats_size   105

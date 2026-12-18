@@ -31,6 +31,10 @@ void uart_pio_deinit(void) {
     uart_pio_instance = NULL;
 }
 
+bool uart_pio_is_init(void) {
+    return uart_pio_instance != NULL;
+}
+
 void uart_pio_set_baud_rate(uint32_t baud_rate) {
     furi_check(uart_pio_instance != NULL);
     const GpioPin* gpio_tx = uart_pio_instance->gpio_tx;

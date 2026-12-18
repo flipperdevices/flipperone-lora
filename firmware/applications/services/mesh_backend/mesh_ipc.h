@@ -25,6 +25,9 @@ extern "C" {
 /** Token pushed core 0 -> core 1 on SIO FIFO to raise the radio event IRQ */
 #define MESH_IPC_RADIO_EVENT (0x52414449UL)
 
+/** FIFO token (core 0 -> core 1): leave mesh_ipc_idle(), nothing else */
+#define MESH_IPC_WAKE (0x57414B45UL)
+
 /** USB CDC interface index of the mesh console */
 #define MESH_CDC_IF_NUM   (2U)
 
@@ -154,6 +157,10 @@ typedef struct {
     volatile uint32_t flash_pause_ack; /**< core 1 parked for flash */
     volatile uint32_t core1_ready;
     volatile uint32_t core1_error;
+    volatile uint32_t host_connected; /**< core 0 -> core 1: Mesh Console port open (DTR) */
+    volatile uint32_t idle_mode; /**< core 0 -> core 1: FuriHalPowerIdle */
+    volatile uint32_t core1_idle_ms; /**< core 1 -> core 0: total time asleep */
+    volatile uint32_t core1_sleeping; /**< core 1 is inside mesh_ipc_idle() */
     char core1_message[64];
 } MeshIpcShared;
 
@@ -191,6 +198,15 @@ uint32_t mesh_ipc_serial_available(void);
 
 /** Read one byte from the console input ring, -1 when empty */
 int mesh_ipc_serial_read_byte(void);
+
+/** True while a host has the Mesh Console port open */
+bool mesh_ipc_serial_host_connected(void);
+
+/** Sleep core 1 until a radio event, host data or the periodic core 0 wake-up */
+void mesh_ipc_idle(void);
+
+/** Core 0: wake core 1 out of mesh_ipc_idle() */
+void mesh_ipc_wake_core1(void);
 
 /** Service core 1 housekeeping points (currently the flash pause point) */
 void mesh_ipc_poll(void);

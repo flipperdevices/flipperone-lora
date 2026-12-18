@@ -39,6 +39,8 @@
 #include <pico/runtime_init.h>
 #include <hardware/sync.h>
 #include <hardware/irq.h>
+#include <pico/time.h>
+#include <furi_hal_power.h>
 #include <FreeRTOS.h>
 #include <task.h>
 
@@ -63,11 +65,16 @@ extern void __not_in_flash_func(mesh_arduino_radio_irq_dispatch)(void);
  */
 static void __isr __not_in_flash_func(mesh_core1_radio_event_isr)(void* context) {
     UNUSED(context);
+    bool radio_event = false;
     while(multicore_fifo_rvalid()) {
-        (void)sio_hw->fifo_rd;
+        if(sio_hw->fifo_rd == MESH_IPC_RADIO_EVENT) {
+            radio_event = true;
+        }
     }
     multicore_fifo_clear_irq();
-    mesh_arduino_radio_irq_dispatch();
+    if(radio_event) {
+        mesh_arduino_radio_irq_dispatch();
+    }
     __dmb();
 }
 
@@ -102,13 +109,35 @@ void mesh_core1_launch(MeshBackendCore1Entry entry) {
     mesh_ipc_shared.flash_pause_req = 0U;
     mesh_ipc_shared.flash_pause_ack = 0U;
     __dmb();
+    furi_hal_power_deep_block(true);
     multicore_launch_core1_with_stack(
         mesh_core1_entry, mesh_core1_stack, sizeof(mesh_core1_stack));
+    furi_hal_power_deep_block(false);
 }
 
+static inline void mesh_heap_lock(void);
+static inline void mesh_heap_unlock(void);
+extern void __real_vTaskSuspendAll(void);
+extern BaseType_t __real_xTaskResumeAll(void);
+
 void mesh_core1_reset(void) {
+    /* the reset handshake needs core 1 awake and the ROM clocked */
+    mesh_ipc_shared.idle_mode = (uint32_t)FuriHalPowerIdleOff;
+    __dmb();
+    const uint32_t start = time_us_32();
+    while((mesh_ipc_shared.core1_sleeping != 0U) && (time_us_32() - start < 20000U)) {
+        mesh_ipc_wake_core1();
+    }
+    /* a core reset inside malloc would leave the heap lock taken forever */
+    __real_vTaskSuspendAll();
+    mesh_heap_lock();
+    furi_hal_power_deep_block(true);
     multicore_reset_core1();
+    furi_hal_power_deep_block(false);
+    mesh_heap_unlock();
+    (void)__real_xTaskResumeAll();
     multicore_fifo_drain();
+    mesh_ipc_shared.core1_sleeping = 0U;
     mesh_ipc_shared.core1_running = 0U;
     mesh_ipc_shared.core1_in_ipc = 0U;
     mesh_ipc_shared.flash_pause_req = 0U;

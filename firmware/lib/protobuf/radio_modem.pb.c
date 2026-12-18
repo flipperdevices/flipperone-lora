@@ -102,7 +102,12 @@ PB_BIND(flipperone_radio_modem_Frame, flipperone_radio_modem_Frame, 2)
 PB_BIND(flipperone_radio_modem_FrontendConfig, flipperone_radio_modem_FrontendConfig, AUTO)
 
 
+PB_BIND(flipperone_radio_modem_PowerConfig, flipperone_radio_modem_PowerConfig, AUTO)
+
+
 PB_BIND(flipperone_radio_modem_DeviceSettings, flipperone_radio_modem_DeviceSettings, AUTO)
+
+
 
 
 

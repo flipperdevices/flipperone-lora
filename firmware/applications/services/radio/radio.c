@@ -14,6 +14,9 @@
 
 #include <furi_hal.h>
 #include <furi_hal_gpio.h>
+#include <furi_hal_clock.h>
+#include <furi_hal_power.h>
+#include <board_config.h>
 
 /* ---------------------------------------------------------------- */
 /* Events and state                                                 */
@@ -487,6 +490,13 @@ static void radio_service_load_settings(RadioService* instance) {
             radio_frontend_set_filter(filter);
         }
     }
+
+    FuriHalPowerIdle idle = FuriHalPowerIdleWfi;
+    uint32_t clock_mhz = 0;
+    if(mesh_settings_power_load(&idle, &clock_mhz)) {
+        furi_hal_power_set_idle(idle);
+    }
+    (void)furi_hal_clock_set_sys_mhz((clock_mhz != 0U) ? clock_mhz : BOARD_SYS_CLOCK_DEFAULT_MHZ);
 }
 
 int32_t radio_srv(void* context) {

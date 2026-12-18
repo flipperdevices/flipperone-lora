@@ -61,6 +61,33 @@ void vPortSuppressTicksAndSleep(TickType_t expected_idle_ticks) {
     }
 }
 
+static volatile uint64_t furi_hal_os_idle_us;
+
+uint64_t furi_hal_os_get_idle_us(void) {
+    return furi_hal_os_idle_us;
+}
+
+void vApplicationIdleHook(void) {
+    static uint64_t ref_us;
+    static TickType_t ref_tick;
+
+    furi_hal_os_idle_us += furi_hal_power_idle();
+
+    /* follow the hardware timer: ticks are lost while the core clock is stopped */
+    const uint64_t now = time_us_64();
+    const TickType_t tick = xTaskGetTickCount();
+    if((ref_us == 0) || (now - ref_us > 60000000ULL)) {
+        ref_us = now;
+        ref_tick = tick;
+        return;
+    }
+    const int64_t behind =
+        (int64_t)((now - ref_us) / (1000000ULL / configTICK_RATE_HZ_RAW)) - (int64_t)(tick - ref_tick);
+    if(behind > 1) {
+        xTaskCatchUpTicks((TickType_t)behind);
+    }
+}
+
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName) {
     /* Log the task name and stack boundaries for easier debugging */
     TaskStatus_t status;

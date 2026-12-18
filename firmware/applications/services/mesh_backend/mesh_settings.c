@@ -361,3 +361,50 @@ bool mesh_settings_frontend_save(
     mesh_settings_unlock();
     return ok;
 }
+
+bool mesh_settings_power_load(FuriHalPowerIdle* idle, uint32_t* clock_mhz) {
+    if((idle == NULL) || (clock_mhz == NULL)) {
+        return false;
+    }
+
+    mesh_settings_lock();
+    flipperone_radio_modem_DeviceSettings settings;
+    const bool loaded = mesh_settings_decode_locked(&settings);
+    mesh_settings_unlock();
+
+    if(!loaded || !settings.has_power) {
+        return false;
+    }
+    switch(settings.power.sleep) {
+    case flipperone_radio_modem_PowerSleep_POWER_SLEEP_OFF:
+        *idle = FuriHalPowerIdleOff;
+        break;
+    case flipperone_radio_modem_PowerSleep_POWER_SLEEP_DEEP:
+        *idle = FuriHalPowerIdleDeep;
+        break;
+    default:
+        *idle = FuriHalPowerIdleWfi;
+        break;
+    }
+    *clock_mhz = settings.power.clock_mhz;
+    return true;
+}
+
+bool mesh_settings_power_save(FuriHalPowerIdle idle, uint32_t clock_mhz) {
+    if(get_core_num() != 0u) {
+        return false;
+    }
+
+    mesh_settings_lock();
+    flipperone_radio_modem_DeviceSettings settings;
+    (void)mesh_settings_decode_locked(&settings);
+    settings.version = MESH_SETTINGS_VERSION;
+    settings.has_power = true;
+    settings.power.sleep = (idle == FuriHalPowerIdleOff)  ? flipperone_radio_modem_PowerSleep_POWER_SLEEP_OFF :
+                           (idle == FuriHalPowerIdleDeep) ? flipperone_radio_modem_PowerSleep_POWER_SLEEP_DEEP :
+                                                            flipperone_radio_modem_PowerSleep_POWER_SLEEP_WFI;
+    settings.power.clock_mhz = clock_mhz;
+    const bool ok = mesh_settings_save_locked(&settings);
+    mesh_settings_unlock();
+    return ok;
+}

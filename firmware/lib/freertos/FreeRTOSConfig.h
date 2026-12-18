@@ -67,7 +67,7 @@ extern "C" {
 #define configUSE_PREEMPTION                    1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
 #define configUSE_TICKLESS_IDLE                 2
-#define configUSE_IDLE_HOOK                     0
+#define configUSE_IDLE_HOOK                     1
 #define configUSE_TICK_HOOK                     0
 #define configCPU_CLOCK_HZ                      SystemCoreClock
 #define configTICK_RATE_HZ                      ((TickType_t)1000)
@@ -233,6 +233,8 @@ extern uint64_t time_us_64(void); // "hardware/timer.h"
 #define portGET_RUN_TIME_COUNTER_VALUE() (time_us_64() / 100)
 
 /* A header file that defines trace macro can be included here. */
+/* the idle task's deep sleep request must not follow other tasks (SCB->SCR.SLEEPDEEP) */
+#define traceTASK_SWITCHED_OUT() (*(volatile unsigned long*)0xE000ED10UL &= ~0x4UL)
 #define configRECORD_STACK_HIGH_ADDRESS 1
 
 /*

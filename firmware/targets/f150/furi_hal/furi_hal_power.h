@@ -48,6 +48,29 @@ void furi_hal_power_init(void);
   */
 uint32_t furi_hal_power_deep_sleep(uint32_t expected_idle_ticks);
 
+/** Idle sleep of the cores while there is no work; USB stays up in every mode */
+typedef enum {
+    FuriHalPowerIdleOff, /**< no sleep */
+    FuriHalPowerIdleWfi, /**< core clock stopped until the next interrupt */
+    FuriHalPowerIdleDeep, /**< + unused peripheral clocks gated while both cores sleep */
+} FuriHalPowerIdle;
+
+void furi_hal_power_set_idle(FuriHalPowerIdle mode);
+
+FuriHalPowerIdle furi_hal_power_get_idle(void);
+
+/** Mode to use right now: deep waits until USB has been configured for 10 s */
+FuriHalPowerIdle furi_hal_power_get_idle_now(void);
+
+/** Keep the clocks of a sleeping system running while blocked, e.g. during the core 1 boot handshake */
+void furi_hal_power_deep_block(bool block);
+
+/** Sleep core 0 until the next interrupt (idle task only)
+ *
+ * @return     time slept, us
+ */
+uint32_t furi_hal_power_idle(void);
+
 #ifdef __cplusplus
 }
 #endif

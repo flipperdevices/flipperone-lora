@@ -14,6 +14,9 @@
 #include <mesh/RadioLibInterface.h>
 #include <modules/NeighborInfoModule.h>
 #include <modules/SerialModule.h>
+#include <SerialConsole.h>
+#include <mesh/MeshService.h>
+#include <sleep.h>
 
 #include <pico/unique_id.h>
 #include <pico/time.h>
@@ -24,6 +27,16 @@ extern void loop(void);
 void earlyInitVariant();
 
 static bool meshtastic_initialized;
+
+/* RadioInterface::init() subscribes its observers on every call; MeshRadio is its declared friend */
+class MeshRadio {
+public:
+    static void unsubscribe(RadioInterface* radio) {
+        radio->configChangedObserver.unobserve(&service->configChanged);
+        radio->preflightSleepObserver.unobserve(&preflightSleep);
+        radio->notifyDeepSleepObserver.unobserve(&notifyDeepSleep);
+    }
+};
 
 extern "C" bool meshtastic_app_prepare(void) {
     return true;
@@ -39,6 +52,7 @@ extern "C" void meshtastic_app_run(void) {
             /* The firmware objects live in the shared heap across a core 1 stop;
              * only the radio hardware and its interface state have to be brought
              * back up after mesh_backend handed the modem over again. */
+            MeshRadio::unsubscribe(RadioLibInterface::instance);
             (void)RadioLibInterface::instance->init();
         }
     }
@@ -47,11 +61,19 @@ extern "C" void meshtastic_app_run(void) {
     __dmb();
     mesh_ipc_call(MeshIpcOpCore1Ready, 0, 0, 0, NULL, NULL, 0, NULL, 0, NULL);
 
+    bool host_was_connected = mesh_ipc_serial_host_connected();
     while(1) {
         mesh_ipc_poll();
         loop();
         yield();
         mesh_ipc_poll();
+
+        /* port closed: end the session so packets stay queued for the next client */
+        const bool host_connected = mesh_ipc_serial_host_connected();
+        if(host_was_connected && !host_connected && console != NULL && console->isConnected()) {
+            console->close();
+        }
+        host_was_connected = host_connected;
     }
 }
 

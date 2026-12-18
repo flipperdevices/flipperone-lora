@@ -299,7 +299,6 @@ set(MESHTASTIC_COMPILE_DEFINITIONS
     MESHTASTIC_EXCLUDE_WEBSERVER=1
     MESHTASTIC_EXCLUDE_POWERMON=1
     MESHTASTIC_EXCLUDE_I2C=1
-    MESHTASTIC_EXCLUDE_PKI=1
     MESHTASTIC_EXCLUDE_POWER_FSM=1
     MESHTASTIC_EXCLUDE_TZ=1
     MESHTASTIC_EXCLUDE_AUDIO=1
@@ -411,6 +410,7 @@ set(MESHTASTIC_CORE_SOURCES
     ${MESHTASTIC_DIR}/src/modules/NodeInfoModule.cpp
     ${MESHTASTIC_DIR}/src/modules/RoutingModule.cpp
     ${MESHTASTIC_DIR}/src/modules/TextMessageModule.cpp
+    ${MESHTASTIC_DIR}/src/modules/KeyVerificationModule.cpp
     ${MESHTASTIC_DIR}/src/modules/StatusLEDModule.cpp
     ${ARDUINOTHREAD_DIR}/Thread.cpp
     ${ARDUINOTHREAD_DIR}/ThreadController.cpp

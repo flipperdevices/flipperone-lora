@@ -7,6 +7,8 @@
 #include <pico/platform/cpu_regs.h>
 #include <furi_hal_clock.h>
 #include <pico/time.h>
+#include <hardware/sync.h>
+#include <tusb.h>
 
 
 #define TAG "FuriHalPower"
@@ -20,6 +22,127 @@ static volatile FuriHalPower furi_hal_power = {
 };
 
 static volatile int wakeup_alarm_irq_num;
+
+/* Clocks left running while both cores are in deep sleep: USB, the timer and
+ * tick generators, GPIO/SIO (DIO1 and inter-core wake-ups), PIO (log UART). */
+#define FURI_HAL_POWER_DEEP_SLEEP_EN0                                              \
+    (CLOCKS_SLEEP_EN0_CLK_SYS_IO_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_PADS_BITS |        \
+     CLOCKS_SLEEP_EN0_CLK_SYS_SIO_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_BUSFABRIC_BITS |  \
+     CLOCKS_SLEEP_EN0_CLK_SYS_CLOCKS_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_PLL_USB_BITS | \
+     CLOCKS_SLEEP_EN0_CLK_SYS_PLL_SYS_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_RESETS_BITS | \
+     CLOCKS_SLEEP_EN0_CLK_SYS_PSM_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_POWMAN_BITS |     \
+     CLOCKS_SLEEP_EN0_CLK_REF_POWMAN_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_PIO0_BITS |    \
+     CLOCKS_SLEEP_EN0_CLK_SYS_PIO1_BITS | CLOCKS_SLEEP_EN0_CLK_SYS_PIO2_BITS)
+#define FURI_HAL_POWER_DEEP_SLEEP_EN1                                              \
+    (CLOCKS_SLEEP_EN1_CLK_USB_BITS | CLOCKS_SLEEP_EN1_CLK_SYS_USBCTRL_BITS |        \
+     CLOCKS_SLEEP_EN1_CLK_SYS_TIMER0_BITS | CLOCKS_SLEEP_EN1_CLK_SYS_TICKS_BITS |   \
+     CLOCKS_SLEEP_EN1_CLK_REF_TICKS_BITS | CLOCKS_SLEEP_EN1_CLK_SYS_XOSC_BITS |     \
+     CLOCKS_SLEEP_EN1_CLK_SYS_WATCHDOG_BITS)
+
+static volatile FuriHalPowerIdle furi_hal_power_idle_mode = FuriHalPowerIdleWfi;
+static repeating_timer_t furi_hal_power_idle_timer;
+static volatile bool furi_hal_power_deep_armed = false;
+static volatile uint32_t furi_hal_power_deep_blocked = 0;
+
+static bool furi_hal_power_idle_timer_callback(repeating_timer_t* timer) {
+    UNUSED(timer);
+    return true;
+}
+
+/* clock gating and the wake-up timer exist only while deep sleep is in use */
+static bool furi_hal_power_deep_arm(bool arm) {
+    if(arm == furi_hal_power_deep_armed) {
+        return arm;
+    }
+    if(arm) {
+        /* the system tick may stop in deep sleep: wake up from the timer instead */
+        if(!add_repeating_timer_us(
+               -1000, furi_hal_power_idle_timer_callback, NULL, &furi_hal_power_idle_timer)) {
+            return false;
+        }
+        clocks_hw->sleep_en0 = FURI_HAL_POWER_DEEP_SLEEP_EN0;
+        clocks_hw->sleep_en1 = FURI_HAL_POWER_DEEP_SLEEP_EN1;
+    } else {
+        clocks_hw->sleep_en0 = ~0u;
+        clocks_hw->sleep_en1 = ~0u;
+        cancel_repeating_timer(&furi_hal_power_idle_timer);
+    }
+    furi_hal_power_deep_armed = arm;
+    return arm;
+}
+
+void furi_hal_power_set_idle(FuriHalPowerIdle mode) {
+    furi_hal_power_idle_mode = mode;
+    if(mode != FuriHalPowerIdleDeep) {
+        FURI_CRITICAL_ENTER();
+        (void)furi_hal_power_deep_arm(false);
+        FURI_CRITICAL_EXIT();
+    }
+}
+
+FuriHalPowerIdle furi_hal_power_get_idle(void) {
+    return furi_hal_power_idle_mode;
+}
+
+void furi_hal_power_deep_block(bool block) {
+    FURI_CRITICAL_ENTER();
+    if(block) {
+        furi_hal_power_deep_blocked++;
+        (void)furi_hal_power_deep_arm(false);
+    } else if(furi_hal_power_deep_blocked > 0) {
+        furi_hal_power_deep_blocked--;
+    }
+    FURI_CRITICAL_EXIT();
+}
+
+/* the host keeps talking to the device for a while after enumeration */
+#define FURI_HAL_POWER_DEEP_HOLDOFF_US (10000000ULL)
+
+FuriHalPowerIdle furi_hal_power_get_idle_now(void) {
+    static volatile uint64_t usb_ready_since;
+    const FuriHalPowerIdle mode = furi_hal_power_idle_mode;
+    bool deep = false;
+    if((mode == FuriHalPowerIdleDeep) && (furi_hal_power_deep_blocked == 0)) {
+        if(!tud_mounted() || tud_suspended()) {
+            usb_ready_since = 0;
+        } else {
+            const uint64_t now = time_us_64();
+            if(usb_ready_since == 0U) {
+                usb_ready_since = now;
+            } else {
+                deep = (now - usb_ready_since) >= FURI_HAL_POWER_DEEP_HOLDOFF_US;
+            }
+        }
+    }
+    if(deep != furi_hal_power_deep_armed) {
+        FURI_CRITICAL_ENTER();
+        deep = furi_hal_power_deep_arm(deep);
+        FURI_CRITICAL_EXIT();
+    }
+    if(mode == FuriHalPowerIdleDeep) {
+        return deep ? FuriHalPowerIdleDeep : FuriHalPowerIdleWfi;
+    }
+    return mode;
+}
+
+uint32_t furi_hal_power_idle(void) {
+    const FuriHalPowerIdle mode = furi_hal_power_get_idle_now();
+    if(mode == FuriHalPowerIdleOff) {
+        return 0;
+    }
+    const uint32_t start = time_us_32();
+    if(furi_hal_power_deep_armed) {
+        scb_hw->scr |= ARM_CPU_PREFIXED(SCR_SLEEPDEEP_BITS);
+        /* a task switch clears SLEEPDEEP (FreeRTOSConfig.h), this covers the time before it was set */
+        if(!furi_hal_power_deep_armed) {
+            scb_hw->scr &= ~ARM_CPU_PREFIXED(SCR_SLEEPDEEP_BITS);
+        }
+    }
+    __dsb();
+    __WFI();
+    scb_hw->scr &= ~ARM_CPU_PREFIXED(SCR_SLEEPDEEP_BITS);
+    return time_us_32() - start;
+}
 
 void furi_hal_power_reset(void) {
     watchdog_reboot(0, 0, 10);
