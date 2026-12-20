@@ -28,6 +28,13 @@ pip install protobuf pyserial            # radio_sniffer, and the RPC test suite
 - [ptt_radio/](ptt_radio/) - PTT radio, in Rust: `radiomodem` (the RPC client),
   `pttradio-core` (modes, codecs, the link), a terminal panel and a Flipper One
   panel app. No Python dependencies; see its own README.
+- [meshcore_companion/](meshcore_companion/) - a MeshCore companion app for the
+  Flipper One panel, with the modem in `meshcore` mode; see its own README.
+- [meshtastic_companion/](meshtastic_companion/) - a Meshtastic client app for the
+  Flipper One panel, with the modem in `meshtastic` mode; see its own README.
+
+`common/radio_panel/` is the Rust the mesh apps share: the modem's USB ports and CLI,
+and text laid out for the panel in every script (GNU Unifont).
 
 ## Tests
 

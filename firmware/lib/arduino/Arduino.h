@@ -202,6 +202,11 @@ public:
         }
         _s = buf;
     }
+    String(double v, int decimals) {
+        char buf[40];
+        snprintf(buf, sizeof(buf), "%.*f", decimals, v);
+        _s = buf;
+    }
     String(const String& other) = default;
     String(String&& other) = default;
 

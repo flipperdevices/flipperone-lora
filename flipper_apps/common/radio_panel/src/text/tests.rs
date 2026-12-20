@@ -10,6 +10,15 @@ fn widths_follow_the_font() {
 }
 
 #[test]
+fn labels_leave_out_what_the_font_lacks() {
+    assert_eq!(fit("art48 🌋", 200), "art48");
+    assert_eq!(fit("AL12 📱 📶 x", 200), "AL12 x");
+    assert_eq!(fit("Who?", 200), "Who?");
+    // a name of nothing the font has keeps its stand-ins
+    assert_eq!(fit("😀😀", 200), "??");
+}
+
+#[test]
 fn lines_break_at_spaces_and_stay_inside_the_log() {
     let text = "Это длинное сообщение, которое не помещается в одну строку на экране Flipper One";
     let lines = wrap(text, LOG_WIDTH);
@@ -24,6 +33,21 @@ fn lines_break_at_spaces_and_stay_inside_the_log() {
 fn a_word_longer_than_a_line_is_cut() {
     let lines = wrap(&"w".repeat(60), LOG_WIDTH);
     assert!(lines.len() >= 2 && lines.iter().all(|l| px(l) <= LOG_WIDTH), "{lines:?}");
+}
+
+#[test]
+fn a_line_break_starts_a_new_line() {
+    let words = |l: &Line| {
+        l.pieces
+            .iter()
+            .map(|p| match p {
+                Piece::Panel { text, .. } => text.trim().to_string(),
+                Piece::Glyph { c, .. } => c.to_string(),
+            })
+            .collect::<String>()
+    };
+    let lines = layout("a: 17 -2\r\n18 -1\n\n19 0", LOG_WIDTH);
+    assert_eq!(lines.iter().map(words).collect::<Vec<_>>(), ["a: 17 -2", "18 -1", "19 0"]);
 }
 
 #[test]

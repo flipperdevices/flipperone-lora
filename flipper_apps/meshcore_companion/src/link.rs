@@ -8,7 +8,7 @@ use crate::serial::{self, Port};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A session whose node never says who it is is given up and started again.
@@ -17,6 +17,9 @@ const BATTERY_EVERY: Duration = Duration::from_secs(60);
 const SAVE_AFTER: Duration = Duration::from_secs(5);
 /// Replies missed in a row before the node counts as gone: switched to another mode, say.
 const SILENT: u32 = 2;
+
+/// The app as the Apps list names it, which the modem's other apps find it by.
+pub const APP: &str = "MeshCore";
 
 pub type Shared = Arc<Mutex<Model>>;
 /// Called whenever the model has changed, from the link's thread.
@@ -28,6 +31,13 @@ pub fn lock(model: &Shared) -> MutexGuard<'_, Model> {
 
 pub fn unix_now() -> u32 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as u32)
+}
+
+/// The model's clock: milliseconds since the app started, the same across sessions, so an
+/// outcome or a message waiting for its ACK outlives a reconnect.
+fn now_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 /// Start the link. Setting the returned flag asks for MeshCore mode again, when the modem
@@ -51,6 +61,14 @@ fn set_link(model: &Shared, notify: &Notify, link: Link) {
 fn run(model: &Shared, switch: &AtomicBool, notify: &Notify) {
     let mut switched = false;
     loop {
+        // another of the modem's apps has it: left alone until that one closes, then
+        // switched over as at the start
+        if let Some(other) = radio_apps::other_running(APP) {
+            set_link(model, notify, Link::Busy(other.name.to_string()));
+            switched = false;
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        }
         let Some(ports) = serial::find() else {
             set_link(model, notify, Link::Searching);
             switched = false;
@@ -96,7 +114,6 @@ fn run(model: &Shared, switch: &AtomicBool, notify: &Notify) {
 fn session(path: &str, model: &Shared, notify: &Notify) -> io::Result<()> {
     let mut port = Port::open(path)?;
     let begun = Instant::now();
-    let now_ms = || begun.elapsed().as_millis() as u64;
     lock(model).start(unix_now());
     notify();
 
@@ -108,6 +125,7 @@ fn session(path: &str, model: &Shared, notify: &Notify) -> io::Result<()> {
     loop {
         let n = port.read(&mut buf, Duration::from_millis(50))?;
         let mut m = lock(model);
+        m.unix = unix_now();
         for frame in deframer.push(&buf[..n]) {
             if let Some(ev) = proto::parse(&frame) {
                 m.on_event(ev, now_ms());

@@ -101,9 +101,10 @@ pub(super) fn to_line(cells: &[Cell]) -> Line {
     line
 }
 
-/// `text` laid out in lines no wider than `max`, broken at spaces where it can be and
-/// inside a word only when the word alone is wider than a line; lines after the first are
-/// indented, so one message stands apart from the next.
+/// `text` laid out in lines no wider than `max`, broken at its line breaks, at spaces where
+/// it can be and inside a word only when the word alone is wider than a line; lines after
+/// the first are indented, so one message stands apart from the next. Blank lines are left
+/// out: the panel has few.
 pub fn layout(text: &str, max: u32) -> Vec<Line> {
     let shaped = shape_arabic(text);
     let text = shaped.as_str();
@@ -113,7 +114,20 @@ pub fn layout(text: &str, max: u32) -> Vec<Line> {
     let mut lines = Vec::new();
     let mut line: Vec<Cell> = Vec::new();
     let mut used = 0;
-    for word in text.split([' ', '\n', '\t']).filter(|w| !w.is_empty()) {
+    // a line break is a None among the words
+    let words = text.split('\n').enumerate().flat_map(|(i, para)| {
+        let words = para.split([' ', '\t', '\r']).filter(|w| !w.is_empty()).map(Some);
+        (i > 0).then_some(None).into_iter().chain(words)
+    });
+    for word in words {
+        let Some(word) = word else {
+            if has_text(&line) {
+                lines.push(finish(&mut line));
+                line = indent.to_vec();
+                used = 8;
+            }
+            continue;
+        };
         let cells: Vec<Cell> = word.chars().filter_map(cell).collect();
         if cells.is_empty() {
             continue;

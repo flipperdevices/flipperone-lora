@@ -22,17 +22,15 @@ serde_json = "1"
 # channel's is random
 sha2 = "0.10"
 getrandom = "0.2"
+radio-panel = { path = "../common/radio_panel" }
+radio-apps = { path = "../common/radio_apps" }
 
-# The panel is the Flipper One's; the core above builds anywhere, and on a PC reaches
-# the modem through serialport.
+# The panel is the Flipper One's; the core above builds anywhere.
 [target.'cfg(target_os = "linux")'.dependencies]
 flipctl-app = { path = "vendor/flipctl-slint/crates/flipctl-app" }
 libc = "0.2"
 slint = { version = "1.17", default-features = false, features = [
     "compat-1-2", "backend-winit-wayland", "renderer-software", "std" ] }
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-serialport = { version = "4", default-features = false, features = ["usbportinfo-interface"] }
 
 [target.'cfg(target_os = "linux")'.build-dependencies]
 flipctl-app = { path = "vendor/flipctl-slint/crates/flipctl-app", features = ["build"] }

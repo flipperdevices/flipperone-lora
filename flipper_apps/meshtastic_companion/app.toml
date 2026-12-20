@@ -1,0 +1,3 @@
+name = "Meshtastic"
+icon = "icon.png"
+wayland = "./target/release/meshtastic-app"

@@ -149,6 +149,23 @@ fn login_and_status() {
     // a command line to a repeater goes as CLI text
     assert!(m.send(ChatId::Contact([9; 6]), "ver", 5));
     assert_eq!(m.next_command(1000), Some(proto::send_cli(&[9; 6], 5, "ver")));
+    // no ACK comes for it: the reply says it arrived, and nothing is sent again meanwhile
+    m.on_event(Event::Sent { flood: false, ack: 0, timeout_ms: 3000 }, 1000);
+    m.tick(20_000);
+    assert_eq!(m.next_command(20_000), None);
+    let chat = ChatId::Contact([9; 6]);
+    m.on_event(Event::ContactMsg { snr: None, from: [9; 6], path_len: 0, ts: 3, kind: 1, author: None, text: "v1.19.0".into() }, 21_000);
+    assert_eq!(m.chats[&chat].msgs[0].status, Status::Delivered { rtt_ms: 20_000 });
+    // the reply's fetch of the next message, answered
+    assert_eq!(m.next_command(21_000), Some(proto::sync_next_message()));
+    m.on_event(Event::NoMoreMessages, 21_100);
+    // one the repeater never answers fails, still not sent again
+    assert!(m.send(chat, "clock sync", 30));
+    assert_eq!(m.next_command(22_000), Some(proto::send_cli(&[9; 6], 30, "clock sync")));
+    m.on_event(Event::Sent { flood: false, ack: 0, timeout_ms: 3000 }, 22_000);
+    m.tick(60_000);
+    assert_eq!(m.next_command(60_000), None);
+    assert_eq!(m.chats[&chat].msgs.last().unwrap().status, Status::Failed);
 }
 
 #[test]

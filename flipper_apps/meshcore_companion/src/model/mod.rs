@@ -82,6 +82,8 @@ pub enum Link {
     Switching,
     /// A modem is there but runs another mode, and switching it did not take.
     WrongMode(String),
+    /// Another of the modem's apps is running (PTT Radio, say): the modem is left to it.
+    Busy(String),
     Connecting,
     Ready,
 }
@@ -147,6 +149,8 @@ struct Ack {
 
 pub struct Model {
     pub link: Link,
+    /// Our wall clock, Unix seconds, for messages from a node whose own is not set.
+    pub unix: u32,
     pub me: Option<SelfInfo>,
     pub dev: Option<DeviceInfo>,
     pub contacts: Vec<Contact>,
@@ -180,6 +184,9 @@ pub struct Model {
     queue: VecDeque<(Vec<u8>, Await)>,
     inflight: Option<(Await, u64)>,
     acks: Vec<Ack>,
+    /// Command lines sent to a repeater, by the repeater: the message, and when it went.
+    /// A command gets no ACK; the repeater's reply is what says it arrived.
+    commands: HashMap<[u8; 6], (usize, u64)>,
     now: u64,
 }
 
@@ -193,6 +200,7 @@ impl Model {
     pub fn new() -> Self {
         Model {
             link: Link::Searching,
+            unix: 0,
             me: None,
             dev: None,
             contacts: Vec::new(),
@@ -220,6 +228,7 @@ impl Model {
             queue: VecDeque::new(),
             inflight: None,
             acks: Vec::new(),
+            commands: HashMap::new(),
             now: 0,
         }
     }
@@ -298,6 +307,7 @@ impl Model {
                 self.node_cli.push((false, "No reply received.".into()));
                 self.changed();
             }
+            Await::Contacts if self.outcome_of("contacts") == Some(Outcome::Pending) => self.outcome("contacts", Outcome::Failed),
             _ => {}
         }
     }
@@ -328,6 +338,13 @@ impl Model {
         self.acks.retain(|a| now_ms <= a.deadline);
         for a in late {
             self.retry(a.chat, a.i);
+        }
+        // a command nobody answered: not sent again, a repeater would run it twice
+        let unanswered: Vec<([u8; 6], usize)> =
+            self.commands.iter().filter(|(_, c)| now_ms > c.1 + REMOTE_TIMEOUT_MS).map(|(p, c)| (*p, c.0)).collect();
+        for (p, i) in unanswered {
+            self.commands.remove(&p);
+            self.set_status(ChatId::Contact(p), i, Status::Failed);
         }
         let gone: Vec<[u8; 6]> = self.remote.iter().filter(|(_, d)| now_ms > **d).map(|(p, _)| *p).collect();
         for p in gone {

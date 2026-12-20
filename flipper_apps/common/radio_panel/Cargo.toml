@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "radio-panel"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "What the Flipper One mesh apps share: the radio modem's USB ports, and text for the panel in every script"
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+# off the Flipper One, for working on a PC against a module on the bench
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+serialport = { version = "4", default-features = false, features = ["usbportinfo-interface"] }

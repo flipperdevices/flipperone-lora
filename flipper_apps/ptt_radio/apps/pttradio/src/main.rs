@@ -66,7 +66,14 @@ pub struct RadioApp {
     pub(crate) reconnect: bool,
     /// The attempt in flight, if any. Opening a port can take seconds on a modem that
     /// answers nothing, and the page has to keep drawing while it does.
-    pub(crate) attempting: Option<std::sync::mpsc::Receiver<anyhow::Result<Session>>>,
+    pub(crate) attempting: Option<std::sync::mpsc::Receiver<state::Attempt>>,
+    /// What has the modem when the page cannot have it: another of its apps, or another
+    /// mode. OK on the dialog closes that app, or switches the modem back.
+    pub(crate) other: state::Other,
+    /// Whether the next attempt puts the modem in radio mode first. It does as the app
+    /// starts and when the modem comes back; after that a mode another app set is left
+    /// until OK asks.
+    pub(crate) switch_mode: bool,
     /// The last open error, so a retry that fails the same way is not logged again.
     pub(crate) last_error: String,
     /// Whether the page lost a link that was working, as opposed to never having one. A

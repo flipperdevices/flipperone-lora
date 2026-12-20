@@ -9,17 +9,102 @@ use crate::*;
 /// How long the page waits before it tries the radio again.
 const RETRY: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// The app as the Apps list names it, which the modem's other apps find it by.
+const APP: &str = "PTT Radio";
+
+/// What has the modem when the page cannot have it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum Other {
+    #[default]
+    None,
+    App(radio_apps::Peer),
+    Mode(String),
+}
+
+/// What one attempt at the radio found.
+pub(crate) enum Attempt {
+    Open(anyhow::Result<Session>),
+    /// No modem at all: the next one plugged in is switched over as at the start.
+    Absent(anyhow::Error),
+    OtherApp(radio_apps::Peer),
+    OtherMode(String),
+}
+
+/// Try the radio: another app that has the modem is left to it, and a mesh mode is
+/// switched over only when `switch` says so. Blocks for as long as the modem takes.
+pub(crate) fn attempt(switch: bool) -> Attempt {
+    if let Some(peer) = radio_apps::other_running(APP) {
+        return Attempt::OtherApp(peer);
+    }
+    if radio_apps::modem::cli_port().is_none() && cfg!(target_os = "linux") {
+        return match Session::open() {
+            Ok(session) => Attempt::Open(Ok(session)),
+            Err(err) => Attempt::Absent(err),
+        };
+    }
+    match radio_apps::modem::run("mode", std::time::Duration::from_secs(3)) {
+        Ok(mode) if radio_apps::modem::name(&mode) != radio_apps::modem::RAW => {
+            if !switch {
+                return Attempt::OtherMode(mode);
+            }
+            log(&format!("the modem runs {mode}: switching it to raw"));
+            if let Err(err) = radio_apps::modem::run("mode raw", std::time::Duration::from_secs(20)) {
+                log(&format!("mode raw: {err}"));
+            }
+        }
+        Ok(_) => {}
+        Err(err) => log(&format!("mode: {err}")),
+    }
+    Attempt::Open(Session::open())
+}
+
 impl RadioApp {
     /// Open the radio and start the link; a failure becomes the page's dialog.
     pub fn new() -> Self {
-        let (session, failure) = match Session::open() {
-            Ok(session) => (Some(session), String::new()),
-            Err(err) => {
+        match attempt(true) {
+            Attempt::Open(Ok(session)) => Self::with_session(Some(session), String::new()),
+            Attempt::Open(Err(err)) => {
                 log(&format!("open failed: {err:#}"));
-                (None, messages::open(&err))
+                Self::with_session(None, messages::open(&err))
             }
-        };
-        Self::with_session(session, failure)
+            Attempt::Absent(err) => {
+                log(&format!("open failed: {err:#}"));
+                let mut app = Self::with_session(None, messages::open(&err));
+                app.switch_mode = true;
+                app
+            }
+            Attempt::OtherApp(peer) => {
+                let mut app = Self::with_session(None, messages::other_app(peer.name));
+                app.other = Other::App(peer);
+                app.switch_mode = true;
+                app
+            }
+            Attempt::OtherMode(mode) => {
+                let mut app = Self::with_session(None, messages::other_mode(&mode));
+                app.other = Other::Mode(mode);
+                app
+            }
+        }
+    }
+
+    /// OK on the dialog: close the app that has the modem, or switch the modem back to
+    /// the radio. The next attempt, made at once, takes it from there.
+    pub(crate) fn resolve_other(&mut self) {
+        match &self.other {
+            Other::App(peer) => {
+                log(&format!("asking {} to close", peer.name));
+                radio_apps::ask_to_close(peer);
+                self.failure = format!("Closing {}…", peer.name);
+                self.switch_mode = true;
+            }
+            Other::Mode(_) => {
+                self.failure = "Switching the modem…".to_owned();
+                self.switch_mode = true;
+            }
+            Other::None => return,
+        }
+        self.other = Other::None;
+        self.next_attempt = Some(Instant::now() + std::time::Duration::from_millis(500));
     }
 
     /// An app with no radio behind it, for the tests and for the "no radio" page: the page
@@ -103,6 +188,8 @@ impl RadioApp {
             next_attempt,
             reconnect,
             attempting: None,
+            other: Other::None,
+            switch_mode: false,
             limits,
             screen: Screen::Main,
             stats,
@@ -223,13 +310,29 @@ impl RadioApp {
         // What the attempt in flight came back with.
         if let Some(maybe) = self.attempting.as_ref().map(|rx| rx.try_recv()) {
             match maybe {
-                Ok(Ok(session)) => {
+                Ok(Attempt::Open(Ok(session))) => {
                     self.attempting = None;
                     self.adopt(session);
                 }
-                Ok(Err(err)) => {
+                Ok(Attempt::Open(Err(err))) => {
                     self.attempting = None;
                     self.retry_failed(&err);
+                }
+                Ok(Attempt::Absent(err)) => {
+                    self.attempting = None;
+                    self.switch_mode = true;
+                    self.retry_failed(&err);
+                }
+                Ok(Attempt::OtherApp(peer)) => {
+                    self.attempting = None;
+                    self.failure = messages::other_app(peer.name);
+                    self.other = Other::App(peer);
+                    self.switch_mode = true;
+                }
+                Ok(Attempt::OtherMode(mode)) => {
+                    self.attempting = None;
+                    self.failure = messages::other_mode(&mode);
+                    self.other = Other::Mode(mode);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     return;
@@ -245,8 +348,9 @@ impl RadioApp {
         }
         self.next_attempt = Some(Instant::now() + RETRY);
         let (tx, rx) = std::sync::mpsc::channel();
+        let switch = std::mem::take(&mut self.switch_mode);
         std::thread::spawn(move || {
-            let _ = tx.send(Session::open());
+            let _ = tx.send(attempt(switch));
         });
         self.attempting = Some(rx);
     }
@@ -263,6 +367,7 @@ impl RadioApp {
         self.audio_in = audio_in;
         self.audio_out = audio_out;
         self.failure.clear();
+        self.other = Other::None;
         self.note.clear();
         self.note_failed = false;
         self.last_error.clear();
@@ -275,6 +380,7 @@ impl RadioApp {
     /// An attempt that found nothing: the page says why, and keeps the same text while it
     /// keeps trying.
     fn retry_failed(&mut self, err: &anyhow::Error) {
+        self.other = Other::None;
         let text = messages::open(err);
         if text != self.last_error {
             log(&format!("reconnect failed: {err:#}"));

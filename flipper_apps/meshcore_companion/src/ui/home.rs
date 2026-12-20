@@ -5,17 +5,19 @@ use super::*;
 pub(super) fn home(m: &Model) -> Vec<(Item, Act)> {
     let unread_ch: u32 = m.channels.iter().map(|c| m.unread(ChatId::Channel(c.idx))).sum();
     let unread_co: u32 = m.contacts.iter().map(|c| m.unread(ChatId::Contact(c.prefix()))).sum();
+    let modem = match m.link {
+        Link::WrongMode(_) => Act::Switch,
+        Link::Busy(_) => Act::CloseOther,
+        _ => Act::None,
+    };
     let mut rows = vec![
-        (item("Modem").status(link_status(&m.link)).dim(), if matches!(m.link, Link::WrongMode(_)) { Act::Switch } else { Act::None }),
+        (item("Modem").status(link_status(&m.link)).dim(), modem),
         (item("Channels").status(unread_or(unread_ch, m.channels.len().to_string())), Act::Go(View::Channels)),
         (item("Contacts").status(unread_or(unread_co, m.contacts.len().to_string())), Act::Go(View::Contacts)),
     ];
     if !m.discovered.is_empty() {
         rows.push((item("Discovered Contacts").status(m.discovered.len().to_string()), Act::Go(View::Discovered)));
     }
-    let advert = outcome_tag(m, "advert", "sent");
-    rows.push((item("Zero Hop Advert").status(advert.clone()), Act::Advert(false)));
-    rows.push((item("Flood Advert").status(advert), Act::Advert(true)));
     let name = m.me.as_ref().map_or(String::new(), |me| txt::fit(&me.name, 90));
     rows.push((item("Settings").status(name).dim(), Act::Go(View::Settings)));
     rows

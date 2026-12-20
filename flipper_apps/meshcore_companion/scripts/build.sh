@@ -6,11 +6,12 @@
 #
 # Needs cargo, python3 and curl on the device. Everything else is fetched by pinned
 # version and checked: the AppImage tools by the framework's tools.lock, the Unifont
-# glyphs by scripts/pack_unifont.py.
+# glyphs by common/radio_panel/scripts/pack_unifont.py.
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 FW=$HERE/vendor/flipctl-slint
+PANEL=$HERE/../common/radio_panel
 APP=meshcore
 OUT=$HERE/target/appimage
 TOOLS=$OUT/tools
@@ -36,10 +37,11 @@ while read -r name url sum; do
 done < "$TOOLS/tools.lock"
 
 step "Unifont glyphs"
-[ -f "$HERE/assets/unifont.bin" ] || python3 "$HERE/scripts/pack_unifont.py"
+[ -f "$PANEL/assets/unifont.bin" ] || python3 "$PANEL/scripts/pack_unifont.py"
 
 step "app (cargo build --release --locked)"
-export CARGO_TARGET_DIR="$HERE/target/native"
+# one target directory for the mesh apps: they share most of their dependencies
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/../target/native}"
 cargo test --release --locked --lib --manifest-path "$HERE/Cargo.toml"
 cargo build --release --locked --manifest-path "$HERE/Cargo.toml"
 BIN=$CARGO_TARGET_DIR/release/meshcore-app
@@ -51,7 +53,7 @@ bundle=$OUT/$APP-aarch64.fap.AppImage
 rm -rf "$appdir"
 mkdir -p "$OUT/tmp"
 python3 "$FW/tools/appimage/bundle.py" stage "$HERE" "$appdir" --binary "$BIN" --version "$version" --repo "$FW"
-cp "$HERE/assets/UNIFONT-LICENSE.txt" "$appdir/"
+cp "$PANEL/assets/UNIFONT-LICENSE.txt" "$appdir/"
 rm -f "$bundle"
 SOURCE_DATE_EPOCH=$(date +%s) ARCH=aarch64 TMPDIR=$OUT/tmp "$TOOLS/appimagetool-aarch64" --appimage-extract-and-run -n \
     --comp zstd --mksquashfs-opt -Xcompression-level --mksquashfs-opt 19 \

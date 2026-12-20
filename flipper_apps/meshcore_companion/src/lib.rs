@@ -6,6 +6,6 @@ pub mod link;
 pub mod model;
 pub mod presets;
 pub mod proto;
-pub mod serial;
 pub mod text;
-pub mod unifont;
+
+pub use radio_panel::{serial, unifont};

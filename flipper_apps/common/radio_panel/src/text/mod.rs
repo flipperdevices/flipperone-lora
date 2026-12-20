@@ -3,7 +3,6 @@
 //! A conversation also draws what that font lacks - other scripts, CJK, emoji - in GNU
 //! Unifont, so its lines mix the two.
 
-use crate::model::{ChatId, Model, Msg, Status};
 use crate::unifont;
 
 mod layout;
@@ -100,9 +99,21 @@ pub fn wrap(text: &str, max: u32) -> Vec<String> {
     lines
 }
 
-/// `s` cut to `max` pixels, with an ellipsis when it had to be.
+/// What the panel can draw of a name or a title: what the font has no glyph for (emoji,
+/// other scripts) left out rather than shown as `?`, unless nothing else is left.
+pub fn label(s: &str) -> String {
+    let kept: String = s.chars().filter(|c| *c == '?' || drawable(*c) != '?').map(drawable).collect();
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    if kept.is_empty() {
+        clean(s)
+    } else {
+        kept
+    }
+}
+
+/// `s` as a label (see `label`) cut to `max` pixels, with an ellipsis when it had to be.
 pub fn fit(s: &str, max: u32) -> String {
-    let s = clean(s);
+    let s = label(s);
     if px(&s) <= max {
         return s;
     }
@@ -118,53 +129,6 @@ pub fn fit(s: &str, max: u32) -> String {
     }
     out.push('…');
     out
-}
-
-/// The mark after a message of ours. A channel message has no ACK: once it is on the air
-/// it is as delivered as it gets.
-fn mark(chat: ChatId, status: Status) -> String {
-    match (status, chat) {
-        (Status::Received, _) => String::new(),
-        (Status::Sending, _) => " …".into(),
-        (Status::Sent, ChatId::Channel(_)) => " √".into(),
-        (Status::Sent, ChatId::Contact(_)) => " …".into(),
-        (Status::Delivered { rtt_ms }, _) => format!(" √ {:.1}s", rtt_ms as f32 / 1000.0),
-        (Status::Failed, _) => " × failed".into(),
-    }
-}
-
-/// One message as log lines. `clock` turns a Unix time into what the panel shows for it.
-pub fn message(chat: ChatId, m: &Msg, clock: &dyn Fn(u32) -> String) -> Vec<String> {
-    let who = if m.out {
-        "Me"
-    } else if m.from.is_empty() {
-        "?"
-    } else {
-        m.from.as_str()
-    };
-    wrap(&format!("{} {}: {}{}", clock(m.ts), who, m.text, mark(chat, m.status)), LOG_WIDTH)
-}
-
-/// A whole conversation as log lines, oldest first.
-pub fn conversation(model: &Model, chat: ChatId, clock: &dyn Fn(u32) -> String) -> Vec<String> {
-    match model.chats.get(&chat) {
-        Some(c) if !c.msgs.is_empty() => c.msgs.iter().flat_map(|m| message(chat, m, clock)).collect(),
-        _ => vec!["No messages yet.".into(), "Write sends one.".into()],
-    }
-}
-
-/// A whole conversation laid out for drawing, oldest first, in every script Unifont has.
-pub fn conversation_lines(model: &Model, chat: ChatId, clock: &dyn Fn(u32) -> String, max: u32) -> Vec<Line> {
-    let Some(c) = model.chats.get(&chat).filter(|c| !c.msgs.is_empty()) else {
-        return ["No messages yet.", "Write sends one."].iter().flat_map(|t| layout(t, max)).collect();
-    };
-    c.msgs
-        .iter()
-        .flat_map(|m| {
-            let who = if m.out { "Me" } else if m.from.is_empty() { "?" } else { m.from.as_str() };
-            layout(&format!("{} {}: {}{}", clock(m.ts), who, m.text, mark(chat, m.status)), max)
-        })
-        .collect()
 }
 
 /// `HH:MM` of a Unix time moved by `offset` seconds east of UTC.

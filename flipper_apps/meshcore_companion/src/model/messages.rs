@@ -6,7 +6,9 @@ impl Model {
     pub(super) fn retry(&mut self, chat: ChatId, i: usize) {
         let ChatId::Contact(to) = chat else { return };
         let Some(m) = self.chats.get(&chat).and_then(|c| c.msgs.get(i)).cloned() else { return };
-        if m.attempt + 1 >= ATTEMPTS || !self.ready() {
+        // a command line again would run twice, and as plain text besides
+        let repeater = self.contact(&to).is_some_and(|c| c.kind == adv::REPEATER);
+        if m.attempt + 1 >= ATTEMPTS || !self.ready() || repeater {
             self.set_status(chat, i, Status::Failed);
             return;
         }

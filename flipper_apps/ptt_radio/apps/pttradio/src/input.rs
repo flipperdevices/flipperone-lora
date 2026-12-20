@@ -54,6 +54,11 @@ impl RadioApp {
         // too - sending the app to the background would leave the same blocked page behind
         // it. Escape, handled above, is the way out.
         if !self.failure.is_empty() {
+            // OK on "MeshCore is using the modem" or "The modem runs MeshCore" does what
+            // the dialog says
+            if key == Key::Ok {
+                self.resolve_other();
+            }
             return true;
         }
         // A failure the live link reported is acknowledged by any other press, and that

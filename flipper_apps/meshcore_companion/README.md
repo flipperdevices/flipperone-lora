@@ -41,6 +41,9 @@ Flipper One: this app  --USB CDC "Mesh Console" (if04)-->  radio modem: MeshCore
   auto-add by type with a hop limit, time sync, reboot.
 - **Companion CLI**: the node's own command line, with a list of its commands and what each
   does.
+- **Repeaters**: status, neighbours, login, and the command line of a repeater one is logged
+  in to as admin, with the list of a stock repeater's commands. A stock repeater answers
+  even its status only after a login.
 
 TX power is capped at 14 dBm, both in Radio Settings (presets included) and for `set tx` in
 the Companion CLI.
@@ -53,6 +56,7 @@ the Companion CLI.
 | Left / Right | change a value in a row with arrows |
 | Ok | open or act on the row |
 | Menu (second soft key) | the selected channel's or contact's menu, a conversation's menu |
+| Cmds (fourth soft key) | in the Companion CLI and a repeater's command line, the list of commands |
 | Write (last soft key) | type a message (flipctl's keyboard) |
 | Back | one page back; on the home menu, the app goes to the background and keeps running |
 | Close (first soft key) | close the app |
@@ -67,8 +71,8 @@ cd flipper_apps/meshcore_companion
 
 The device needs `cargo`, `python3` and `curl`. The script fetches what is not in git, each by
 a pinned version and checksum: the AppImage tools by the framework's
-`tools/appimage/tools.lock`, and GNU Unifont 17.0.05, which `scripts/pack_unifont.py` packs
-into `assets/unifont.bin`. The first build compiles the dependencies, about 20 minutes; after
+`tools/appimage/tools.lock`, and GNU Unifont 17.0.05, which
+`../common/radio_panel/scripts/pack_unifont.py` packs into that crate's `assets/unifont.bin`. The first build compiles the dependencies, about 20 minutes; after
 that a change builds in about 3. `--install` puts the AppImage into `~/Apps/Radio Module`;
 a running copy keeps its old file, so close MeshCore (Close) and open it again.
 
@@ -78,7 +82,7 @@ Everything but the pages is plain Rust and builds on any machine: the protocol, 
 the link to the modem (through the `serialport` crate off Linux) and the text layout.
 
 ```sh
-python3 scripts/pack_unifont.py     # once: assets/unifont.bin
+python3 ../common/radio_panel/scripts/pack_unifont.py   # once: the Unifont glyphs
 cargo test --lib
 cargo run --example console         # the app's core against a modem on USB
 ```
@@ -99,19 +103,23 @@ themselves fail there; errors in `src/` still show).
 src/
   main.rs      the app: flipctl_app::main! on ui::Companion
   link.rs      the modem: finding it, mode switch at start, the session thread, history file
-  serial.rs    USB serial ports (termios on the Flipper One, serialport elsewhere), modem CLI
   proto/       the companion protocol: frames, commands, replies and pushes
   model/       what the app knows and asks: the command queue (one in flight), replies,
                messages and retries, settings, channels, contacts, repeaters
-  text/        lines for the panel: font widths, wrapping, mixed-font layout, Arabic, RTL
-  unifont.rs   glyph lookup in assets/unifont.bin
+  text.rs      MeshCore's messages as panel lines
   presets.rs   radio presets (from meshcore-open)
   ui/          the pages: home, channels, contacts, repeater, chat, settings, cli, and the
                app glue (keys, soft keys, actions)
-ui/pages.slint the framework's pages plus the glyphs to embed (scripts/gen_glyphs.py)
-scripts/       build.sh, pack_unifont.py, gen_glyphs.py
+ui/pages.slint the framework's pages plus the glyphs to embed
+               (../common/radio_panel/scripts/gen_glyphs.py)
+scripts/       build.sh
 examples/      console.rs, the core on a PC
 ```
+
+The parts the mesh apps share are in [`../common/radio_panel`](../common/radio_panel): the
+modem's USB ports and CLI (termios on the Flipper One, serialport elsewhere), the panel's
+font widths, wrapping, the mixed-font layout with Arabic and right-to-left, and the Unifont
+glyphs.
 
 ## Protocol
 
@@ -141,5 +149,6 @@ formats here were checked against. The menus follow
 ## Licences
 
 The app is GPL-3.0-only. GNU Unifont is GPL-2.0-or-later with the font embedding exception,
-or SIL OFL 1.1 (`assets/UNIFONT-LICENSE.txt`, also copied into the AppImage). The
+or SIL OFL 1.1 (`../common/radio_panel/assets/UNIFONT-LICENSE.txt`, also copied into the
+AppImage). The
 `flipctl-slint` framework is MIT.

@@ -59,9 +59,9 @@ pub(super) fn contact_menu(m: &Model, p: [u8; 6]) -> Vec<(Item, Act)> {
     let fav = if c.favourite() { "Remove from favorites" } else { "Add to favorites" };
     rows.push((with_outcome(item(fav), m, "favourite", "saved"), Act::Favourite(p)));
     rows.push((with_outcome(item("Share contact by advert"), m, "share", "sent"), Act::Share(p)));
-    if c.hops().is_some() {
-        rows.push((with_outcome(item("Forget path"), m, "path", "done"), Act::ForgetPath(p)));
-    }
+    // always there, so forgetting the path moves no row
+    let flood = if c.hops().is_none() { "flood" } else { "" };
+    rows.push((with_outcome(item("Forget path").status(flood), m, "path", "done"), Act::ForgetPath(p)));
     rows.push((item("Contact Info"), Act::Go(View::ContactInfo(p))));
     rows.push((item("Remove from contacts"), Act::Go(View::Confirm(Danger::RemoveContact(p)))));
     // whose menu this is, on its first row

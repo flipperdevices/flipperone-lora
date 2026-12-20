@@ -24,6 +24,14 @@ impl Model {
         }
     }
 
+    /// The contact list read again because the person asked: its row says how it went.
+    pub fn reload_contacts(&mut self) {
+        if self.ready() {
+            self.outcome("contacts", Outcome::Pending);
+            self.refresh_contacts();
+        }
+    }
+
     pub fn refresh_battery(&mut self) {
         if self.ready() && !self.queue.iter().any(|(c, _)| c.first() == Some(&proto::cmd::GET_BATT_AND_STORAGE)) {
             self.push(proto::get_battery(), Await::Info);
@@ -48,7 +56,7 @@ impl Model {
     }
 
     pub fn advert(&mut self, flood: bool) {
-        self.act("advert", proto::send_self_advert(flood));
+        self.act(if flood { "flood advert" } else { "advert" }, proto::send_self_advert(flood));
     }
 
     pub fn set_name(&mut self, name: &str) {
@@ -109,9 +117,11 @@ impl Model {
         self.changed();
     }
 
+    /// The node restarts without answering: its row says the command went.
     pub fn reboot(&mut self) {
         if self.ready() {
             self.push(proto::reboot(), Await::Plain);
+            self.outcome("reboot", Outcome::Done);
         }
     }
 }

@@ -11,6 +11,7 @@ impl Companion {
             let m = self.lock();
             match &what {
                 Ask::Message(chat) => (format!("To {}", m.chat_title(*chat)), String::new()),
+                Ask::MessageWith(chat, start) => (format!("To {}", m.chat_title(*chat)), start.clone()),
                 Ask::NodeCli => ("Command".into(), String::new()),
                 Ask::NodeCliWith(start) => ("Command".into(), start.clone()),
                 Ask::Name => ("Node Name".into(), m.me.as_ref().map(|me| me.name.clone()).unwrap_or_default()),
@@ -33,7 +34,7 @@ impl Companion {
         let now = link::unix_now();
         let mut m = link::lock(&self.model);
         match what {
-            Ask::Message(chat) => {
+            Ask::Message(chat) | Ask::MessageWith(chat, _) => {
                 let max = m.max_text(chat);
                 if m.send(chat, proto::clip(&text, max), now) {
                     (self.follow, self.scroll) = (true, None);
@@ -108,6 +109,11 @@ impl Companion {
             Act::Back => self.back(),
             Act::Advert(flood) => self.lock().advert(flood),
             Act::Switch => self.switch.store(true, Ordering::Relaxed),
+            Act::CloseOther => {
+                if let Some(other) = radio_apps::other_running(link::APP) {
+                    radio_apps::ask_to_close(&other);
+                }
+            }
             Act::MarkAllRead => self.lock().mark_all_read(),
             Act::MarkRead(chat) => self.lock().mark_read(chat),
             Act::JoinPublic => {
@@ -167,7 +173,26 @@ impl Companion {
                     self.ask(Ask::NodeCliWith(format!("{cmd} ")));
                 }
             }
-            Act::RefreshContacts => self.lock().refresh_contacts(),
+            Act::RefreshContacts => self.lock().reload_contacts(),
+            Act::RepeaterCli(p, i) => {
+                let (cmd, arg, _) = REPEATER_COMMANDS[i];
+                let chat = ChatId::Contact(p);
+                // back to the conversation, where the answer comes, whichever way the list was opened
+                while matches!(self.view(), View::RepeaterCommands(_) | View::ChatMenu(_)) {
+                    self.back();
+                }
+                if arg.is_empty() && !confirm_first(cmd) {
+                    let mut m = self.lock();
+                    let max = m.max_text(chat);
+                    m.send(chat, proto::clip(cmd, max), now);
+                    drop(m);
+                    self.to_bottom();
+                } else if arg.is_empty() {
+                    self.ask(Ask::MessageWith(chat, cmd.to_string()));
+                } else {
+                    self.ask(Ask::MessageWith(chat, format!("{cmd} ")));
+                }
+            }
             // the rest are values Left and Right step; Ok steps them forward
             other => self.adjust(&other, 1),
         }

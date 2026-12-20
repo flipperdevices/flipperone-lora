@@ -111,6 +111,7 @@ pub(super) fn link_status(link: &Link) -> String {
         Link::Searching => "not found".into(),
         Link::Switching => "switching…".into(),
         Link::WrongMode(mode) => format!("{}: OK switches", mode.split_whitespace().next().unwrap_or("?")),
+        Link::Busy(other) => format!("{other}: OK closes"),
         Link::Connecting => "starting…".into(),
         Link::Ready => "ready".into(),
     }

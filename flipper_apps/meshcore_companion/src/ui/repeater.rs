@@ -12,6 +12,14 @@ pub(super) fn login_status(m: &Model, p: &[u8; 6]) -> String {
     }
 }
 
+/// A stock repeater answers only those logged in, even for its status.
+fn login_hint(m: &Model, p: &[u8; 6]) -> Vec<Row> {
+    if matches!(m.logins.get(p), Some(Login::Ok { .. })) {
+        return Vec::new();
+    }
+    vec![rule(), text("Not logged in: a repeater").dim(), text("may answer only after Login.").dim()]
+}
+
 pub(super) fn repeater(m: &Model, p: [u8; 6]) -> Vec<(Item, Act)> {
     let name = m.contact_name(&p);
     let admin = m.logins.get(&p) == Some(&Login::Ok { admin: true });
@@ -34,7 +42,10 @@ pub(super) fn status(m: &Model, p: [u8; 6]) -> Page {
     let mut rows = vec![heading(txt::fit(&name, 230), "")];
     match m.statuses.get(&p) {
         None if m.status_pending(&p) => rows.push(text("Waiting for the repeater…")),
-        None => rows.push(text(if m.outcome_of("status") == Some(Outcome::Failed) { "No answer" } else { "Refresh asks again" })),
+        None => {
+            rows.push(text(if m.outcome_of("status") == Some(Outcome::Failed) { "No answer" } else { "Refresh asks again" }));
+            rows.extend(login_hint(m, &p));
+        }
         Some(s) => {
             let air = s.tx_air_s + s.rx_air_s;
             let use_pct = if s.uptime_s > 0 { air as f64 * 100.0 / s.uptime_s as f64 } else { 0.0 };
@@ -65,7 +76,10 @@ pub(super) fn neighbours(m: &Model, p: [u8; 6]) -> Page {
     let mut rows = vec![heading(txt::fit(&m.contact_name(&p), 230), "")];
     match m.neighbours.get(&p) {
         None if m.status_pending(&p) => rows.push(text("Waiting for the repeater…")),
-        None => rows.push(text(if m.outcome_of("neighbours") == Some(Outcome::Failed) { "No answer" } else { "Refresh asks again" })),
+        None => {
+            rows.push(text(if m.outcome_of("neighbours") == Some(Outcome::Failed) { "No answer" } else { "Refresh asks again" }));
+            rows.extend(login_hint(m, &p));
+        }
         Some((total, list)) => {
             rows.push(pair("Neighbors", format!("{} of {}", list.len(), total)));
             rows.push(rule());

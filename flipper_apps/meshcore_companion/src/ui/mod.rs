@@ -1,6 +1,7 @@
 //! The pages, laid out after meshcore-open: channels, contacts and the node's settings,
 //! each a menu, with a conversation as a log and Write putting up the keyboard.
 
+use radio_panel::nav::Nav;
 use flipctl_app::paint::Surface;
 use flipctl_app::theme::{color, metric, PANEL_W};
 use flipctl_app::{heading, item, pair, rule, text, type_text, App, Item, Key, Page, Row, Text, Typing, Ui};
@@ -65,6 +66,7 @@ enum View {
     AutoAdd,
     NodeCli,
     CliCommands,
+    RepeaterCommands([u8; 6]),
     Confirm(Danger),
 }
 
@@ -81,6 +83,8 @@ enum Danger {
 #[derive(Clone, Debug, PartialEq)]
 enum Ask {
     Message(ChatId),
+    /// A message with something already typed: a command from a list.
+    MessageWith(ChatId, String),
     NodeCli,
     NodeCliWith(String),
     Name,
@@ -101,6 +105,8 @@ enum Act {
     Ask(Ask),
     Advert(bool),
     Switch,
+    /// Ask the modem's other app to close, so this one can have the modem.
+    CloseOther,
     MarkAllRead,
     MarkRead(ChatId),
     JoinPublic,
@@ -127,6 +133,7 @@ enum Act {
     SyncTime,
     RefreshContacts,
     Cli(usize),
+    RepeaterCli([u8; 6], usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,8 +168,8 @@ struct Draft {
 pub struct Companion {
     model: Shared,
     switch: Arc<AtomicBool>,
-    /// The way back: the page shown is the last one.
-    views: Vec<View>,
+    /// The way back, and the ids flipctl keeps each page's cursor by.
+    nav: Nav<View>,
     typing: Option<(Ask, Typing)>,
     /// A conversation stays on its newest line until the person scrolls up.
     follow: bool,
@@ -173,18 +180,20 @@ pub struct Companion {
     /// A conversation's first line on screen once the person has scrolled; none while it
     /// keeps to its newest line.
     scroll: Option<usize>,
-    /// The command under the cursor in the command list.
+    /// The command under the cursor in the node's command list, and in a repeater's.
     cli_sel: usize,
+    rep_sel: usize,
 }
 
 impl Companion {
     pub fn new() -> Self {
         let model = Arc::new(Mutex::new(Model::new()));
+        radio_apps::watch_close_requests();
         let switch = link::start(model.clone(), Arc::new(flipctl_app::redraw));
         Companion {
             model,
             switch,
-            views: vec![View::Home],
+            nav: Nav::new(View::Home, id(View::Home)),
             typing: None,
             follow: true,
             filter: Filter::All,
@@ -193,11 +202,12 @@ impl Companion {
             polled: Instant::now(),
             scroll: None,
             cli_sel: 0,
+            rep_sel: 0,
         }
     }
 
     fn view(&self) -> View {
-        *self.views.last().unwrap_or(&View::Home)
+        self.nav.view()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Model> {
@@ -225,10 +235,22 @@ impl Companion {
                 });
             }
         }
-        if matches!(v, View::Chat(_) | View::NodeCli) {
-            self.to_bottom();
+        match v {
+            View::Chat(_) | View::NodeCli => self.to_bottom(),
+            // a command list opened anew starts at its first command
+            View::CliCommands => self.cli_sel = 0,
+            View::RepeaterCommands(_) => self.rep_sel = 0,
+            _ => {}
         }
-        self.views.push(v);
+        self.nav.open(v, id(v));
+    }
+
+    /// The repeater a conversation is with, if it is with one: its CLI.
+    fn repeater_of(&self, chat: ChatId) -> Option<[u8; 6]> {
+        match chat {
+            ChatId::Contact(p) if self.lock().contact(&p).is_some_and(|c| c.kind == adv::REPEATER) => Some(p),
+            _ => None,
+        }
     }
 
     fn to_bottom(&mut self) {
@@ -237,9 +259,7 @@ impl Companion {
     }
 
     fn back(&mut self) {
-        if self.views.len() > 1 {
-            self.views.pop();
-        }
+        self.nav.back();
     }
 
     /// The rows of a menu page and what Ok does on each.
@@ -276,6 +296,7 @@ impl Companion {
                 | View::DeviceInfo
                 | View::RadioStats
                 | View::CliCommands
+                | View::RepeaterCommands(_)
         )
     }
 }
@@ -305,6 +326,7 @@ fn id(view: View) -> &'static str {
         View::AutoAdd => "auto-add",
         View::NodeCli => "node-cli",
         View::CliCommands => "cli-commands",
+        View::RepeaterCommands(_) => "repeater-commands",
         View::Confirm(_) => "confirm",
     }
 }

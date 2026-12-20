@@ -17,9 +17,11 @@ pub(super) fn settings(m: &Model) -> Vec<(Item, Act)> {
     if m.dev.as_ref().is_some_and(|d| d.firmware_code >= 14) {
         rows.push((item("Companion CLI"), Act::Go(View::NodeCli)));
     }
+    rows.push((with_outcome(item("Zero Hop Advert"), m, "advert", "sent"), Act::Advert(false)));
+    rows.push((with_outcome(item("Flood Advert"), m, "flood advert", "sent"), Act::Advert(true)));
     rows.push((with_outcome(item("Sync Time"), m, "time", "done"), Act::SyncTime));
-    rows.push((item("Refresh Contacts"), Act::RefreshContacts));
-    rows.push((item("Reboot Device"), Act::Go(View::Confirm(Danger::Reboot))));
+    rows.push((with_outcome(item("Refresh Contacts"), m, "contacts", "done"), Act::RefreshContacts));
+    rows.push((with_outcome(item("Reboot Device"), m, "reboot", "sent"), Act::Go(View::Confirm(Danger::Reboot))));
     rows
 }
 

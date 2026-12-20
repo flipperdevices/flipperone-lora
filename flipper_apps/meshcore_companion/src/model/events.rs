@@ -19,6 +19,11 @@ impl Model {
                 }
             }
             Event::Sent { ack, timeout_ms, .. } => match wait {
+                // a repeater's command line: no ACK comes, its reply will
+                Some(Await::Send(chat @ ChatId::Contact(p), i)) if ack == 0 => {
+                    self.set_status(chat, i, Status::Sent);
+                    self.commands.insert(p, (i, now_ms));
+                }
                 Some(Await::Send(chat, i)) => {
                     self.set_status(chat, i, Status::Sent);
                     // the node's estimate, within reason, then a pause that doubles each try
@@ -125,6 +130,9 @@ impl Model {
                 self.contacts.sort_by(|a, b| b.lastmod.cmp(&a.lastmod));
                 let known: Vec<[u8; 32]> = self.contacts.iter().map(|c| c.key).collect();
                 self.discovered.retain(|d| !known.contains(&d.key));
+                if self.outcome_of("contacts") == Some(Outcome::Pending) {
+                    self.outcome("contacts", Outcome::Done);
+                }
                 self.changed();
             }
             Event::ContactDeleted(key) => {
@@ -132,18 +140,24 @@ impl Model {
                 self.changed();
             }
             Event::ChannelMsg { snr, channel, path_len, ts, text } => {
+                let ts = self.sent_at(ts);
                 let (from, body) = split_sender(&text);
                 let msg = Msg { ts, from, text: body, out: false, status: Status::Received, snr, hops: hops(path_len), attempt: 0 };
                 self.receive(ChatId::Channel(channel), msg);
                 self.push(proto::sync_next_message(), Await::Sync);
             }
             Event::ContactMsg { snr, from, path_len, ts, author, text, .. } => {
+                let ts = self.sent_at(ts);
                 // a room server's post names its author; a repeater's reply is its own
                 let name = match author {
                     Some(a) => self.name_by_prefix(&a),
                     None => self.contact_name(&from),
                 };
                 let msg = Msg { ts, from: name, text, out: false, status: Status::Received, snr, hops: hops(path_len), attempt: 0 };
+                if let Some((i, at)) = self.commands.remove(&from) {
+                    let rtt_ms = now_ms.saturating_sub(at).min(u64::from(u32::MAX)) as u32;
+                    self.set_status(ChatId::Contact(from), i, Status::Delivered { rtt_ms });
+                }
                 self.receive(ChatId::Contact(from), msg);
                 self.push(proto::sync_next_message(), Await::Sync);
             }
@@ -180,6 +194,17 @@ impl Model {
                 self.changed();
             }
             Event::NoMoreMessages | Event::CurrTime(_) | Event::Other(_) => {}
+        }
+    }
+
+    /// The sender's time, unless its clock is plainly not set (a repeater after a restart
+    /// counts from 1970), when ours stands in.
+    fn sent_at(&self, ts: u32) -> u32 {
+        const YEAR_2020: u32 = 1_577_836_800;
+        if ts < YEAR_2020 && self.unix != 0 {
+            self.unix
+        } else {
+            ts
         }
     }
 }

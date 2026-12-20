@@ -39,3 +39,9 @@
 [submodule "flipper_apps/meshcore_companion/vendor/flipctl-slint"]
 	path = flipper_apps/meshcore_companion/vendor/flipctl-slint
 	url = https://github.com/flipperdevices/flipctl-slint.git
+[submodule "flipper_apps/meshtastic_companion/vendor/flipctl-slint"]
+	path = flipper_apps/meshtastic_companion/vendor/flipctl-slint
+	url = https://github.com/flipperdevices/flipctl-slint.git
+[submodule "flipper_apps/meshtastic_companion/vendor/protobufs"]
+	path = flipper_apps/meshtastic_companion/vendor/protobufs
+	url = https://github.com/meshtastic/protobufs.git

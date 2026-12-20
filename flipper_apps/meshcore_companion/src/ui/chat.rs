@@ -11,12 +11,15 @@ pub(super) fn chat_menu(m: &Model, chat: ChatId) -> Vec<(Item, Act)> {
     rows.push((item("Mark as read"), Act::MarkRead(chat)));
     match chat {
         ChatId::Contact(p) => {
+            if m.contact(&p).is_some_and(|c| c.kind == adv::REPEATER) {
+                rows.push((item("Commands"), Act::Go(View::RepeaterCommands(p))));
+            }
             if m.contact(&p).is_some_and(|c| c.kind == adv::ROOM) {
                 rows.push((item("Room Server Login").status(login_status(m, &p)), Act::Ask(Ask::Password(p))));
             }
-            if m.contact(&p).is_some_and(|c| c.hops().is_some()) {
-                rows.push((with_outcome(item("Forget path"), m, "path", "done"), Act::ForgetPath(p)));
-            }
+            // always there, so forgetting the path moves no row
+            let flood = m.contact(&p).is_some_and(|c| c.hops().is_none());
+            rows.push((with_outcome(item("Forget path").status(if flood { "flood" } else { "" }), m, "path", "done"), Act::ForgetPath(p)));
             rows.push((item("Contact Info"), Act::Go(View::ContactInfo(p))));
         }
         ChatId::Channel(idx) => rows.push((item("Channel Info"), Act::Go(View::ChannelInfo(idx)))),

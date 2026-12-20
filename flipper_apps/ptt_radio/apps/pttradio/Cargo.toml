@@ -14,6 +14,8 @@ description = "PTT Radio: the PTT radio panel on the Flipper One"
 [dependencies]
 flipctl-app = { path = "../../vendor/flipctl-slint/crates/flipctl-app" }
 pttradio-core = { path = "../../crates/pttradio-core" }
+# which of the modem's other apps runs, and the modem's mode, shared with MeshCore and Meshtastic
+radio-apps = { path = "../../../common/radio_apps" }
 anyhow = "1"
 # The app's own settings file, and nothing else: the core already carries serde for its
 # image config, so this is the same dependencies the app inherits rather than new ones.
