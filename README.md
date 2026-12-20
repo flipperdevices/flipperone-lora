@@ -137,7 +137,8 @@ firmware/
   tests/python/           host-side framing and RPC client tests
 protobuf/radio_modem.proto shared RPC schema
 flipper_apps/              host applications: Python common library,
-                           radio_sniffer, Rust ptt_radio
+                           radio_sniffer, Rust ptt_radio, meshcore_companion,
+                           meshtastic_companion and their shared crates
 ```
 
 ### Core 0 services and core 1 runtime
@@ -414,8 +415,9 @@ The Meshtastic service runs a headless Meshtastic firmware build on core 1:
   facade in `firmware/lib/radio_shim/RadioLib.{h,cpp}`.
 - The firmware is built as the `meshtastic_core` static library with the
   headless RP2350 core only: no screen, GPS, I2C, Bluetooth, Wi-Fi, MQTT,
-  telemetry sensors or optional modules. Admin, node info, routing and text
-  message modules remain available for serial configuration and messaging.
+  telemetry sensors or optional modules. Admin, node info, routing, text
+  message and traceroute modules remain available for serial configuration,
+  messaging and route discovery.
 - `applications/services/meshtastic/app/{variant.h,architecture.h,meshtastic_app.cpp,meshtastic_radio_impl.cpp}`
   define the Flipper LoRa Module variant and platform glue. Core 1 has no pin
   mappings: `variant.h` uses a not-connected sentinel and leaves
@@ -434,6 +436,9 @@ The Meshtastic service runs a headless Meshtastic firmware build on core 1:
   received while no client is connected stay queued for the next one.
 - PKI is enabled (`KeyVerificationModule`): encrypted direct messages work
   with stock nodes.
+- Traceroute is enabled (`TraceRouteModule`): the node answers traceroute
+  requests, relays them and records SNR per hop, and a client can run one
+  from the node.
 
 ## Known issues
 
@@ -499,6 +504,21 @@ See [flipper_apps/README.md](flipper_apps/README.md):
 - `flipper_apps/radio_sniffer/` - listen to all packets on a channel.
 - `flipper_apps/ptt_radio/` - Rust PTT voice radio: Codec2/Opus over RPC,
   curses TUI and Flipper One UI.
+- `flipper_apps/meshcore_companion/` - MeshCore companion app for the Flipper
+  One panel, with the modem in `meshcore` mode: channels, contacts, direct
+  messages, repeater and room server management, node settings.
+- `flipper_apps/meshtastic_companion/` - Meshtastic client app for the Flipper
+  One panel, with the modem in `meshtastic` mode: messages, nodes with
+  traceroute, channels, node and module settings.
+- `flipper_apps/common/radio_panel/` and `flipper_apps/common/radio_apps/` -
+  Rust shared by the panel apps: the modem's USB ports and CLI, text in every
+  script (GNU Unifont), menu navigation, and finding the other radio apps.
+
+The panel apps use the modem one at a time. Each app puts the modem in its own
+mode with the CLI `mode` command as it starts. An app started while another
+one holds the modem says so, and Ok closes the other app. When another app
+switches the modem away from a running app, that app says so and Ok switches
+the modem back.
 
 ## License
 
