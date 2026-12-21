@@ -252,9 +252,9 @@ class Module {
         return gpio;
     }
 
-    /* The 0x8B5 sensitivity patch is applied by the core 0 radio server in
-     * mesh_radio_apply_params(); report success so the upstream init path
-     * keeps its normal log line. */
+    /* The 0x8B5 sensitivity patch is applied by the core 0 SX1262 driver during
+     * apply_config(), so it covers raw, MeshCore and Meshtastic modes. Report
+     * success so the upstream init path keeps its normal log line. */
     int16_t SPIsetRegValue(uint16_t reg, uint8_t value, uint8_t msb = 7, uint8_t lsb = 0) {
         (void)reg;
         (void)value;

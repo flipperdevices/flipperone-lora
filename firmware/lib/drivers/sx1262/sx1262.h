@@ -157,6 +157,7 @@ typedef struct {
     Sx1262FallbackMode fallback_mode;
     bool dio2_rf_switch; /**< DIO2 drives the RF switch Tx enable */
     bool rx_boosted_gain;
+    bool rx_sensitivity_patch; /**< board-level 0x8B5 bit 0 RX patch */
     uint16_t preamble_length; /**< symbols (LoRa) or bits (GFSK) */
     bool fixed_length;
     uint8_t payload_length; /**< 0..255, fixed/implicit packet length */

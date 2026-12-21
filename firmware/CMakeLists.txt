@@ -107,22 +107,14 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 # provides __wrap__malloc_r/__wrap__free_r/__wrap__calloc_r/__wrap__realloc_r.
 # Newlib reentrant allocators (_malloc_r and friends) and pico_malloc's
 # malloc/free/calloc/realloc wrappers all end up in the Furi heap through
-# pvPortMalloc/vPortFree.  Both cores share that single Furi heap; wrappers in
-# mesh_core1.c serialize it with a hardware spinlock and skip FreeRTOS
-# scheduler calls on core 1.  The introspection entry points that walk the
-# free list take the same lock as alloc/free.
+# pvPortMalloc/vPortFree.  Both cores share that single Furi heap; the heap
+# itself serializes access through the HAL memory lock and skips FreeRTOS
+# scheduler calls on core 1.
 target_link_options(${PROJECT_NAME} PRIVATE
     "LINKER:--wrap=_malloc_r"
     "LINKER:--wrap=_free_r"
     "LINKER:--wrap=_calloc_r"
     "LINKER:--wrap=_realloc_r"
-    "LINKER:--wrap=pvPortMalloc"
-    "LINKER:--wrap=vPortFree"
-    "LINKER:--wrap=vTaskSuspendAll"
-    "LINKER:--wrap=xTaskResumeAll"
-    "LINKER:--wrap=furi_thread_get_current_id"
-    "LINKER:--wrap=memmgr_heap_get_max_free_block"
-    "LINKER:--wrap=memmgr_heap_printf_free_blocks"
 )
 
 pico_set_program_name(${PROJECT_NAME} "${PROJECT_NAME}")

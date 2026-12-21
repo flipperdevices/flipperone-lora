@@ -407,7 +407,19 @@ static Sx1262Status sx1262_apply_register_fixes(Sx1262* instance) {
     } else {
         value[0] |= 0x04U;
     }
-    return sx1262_write_register(instance, SX1262_REG_IQ_CONFIG, value, 1);
+    status = sx1262_write_register(instance, SX1262_REG_IQ_CONFIG, value, 1);
+    if(status != Sx1262StatusOk) return status;
+
+    /* Heltec/Semtech undocumented RX sensitivity patch: set bit 0 of register
+     * 0x8B5 when the board enables it. It is applied after Calibrate(ALL),
+     * which clears this bit. */
+    if(!config->rx_sensitivity_patch) {
+        return Sx1262StatusOk;
+    }
+    status = sx1262_read_register(instance, SX1262_REG_RX_SENSITIVITY_PATCH, value, 1);
+    if(status != Sx1262StatusOk) return status;
+    value[0] |= SX1262_RX_SENSITIVITY_PATCH_BIT;
+    return sx1262_write_register(instance, SX1262_REG_RX_SENSITIVITY_PATCH, value, 1);
 }
 
 static Sx1262Status sx1262_apply_modem_config(Sx1262* instance) {
