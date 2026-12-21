@@ -28,6 +28,9 @@ mode                    # print the current mode and backend state
   the SX1262, the filesystem and flash in every mode.
 - Switching stops the active protocol before starting another one. `mode raw`
   returns the radio to direct control and restores RPC/CLI modem operations.
+  `mode` returns once the protocol on core 1 reports ready (at most 30 s; the
+  first Meshtastic start after boot takes about 1.5 s), so a following command
+  never stops core 1 in the middle of its setup.
 - The selected mode is stored in `/settings.conf` on the shared littlefs
   partition and restored at boot before the CLI shell is enabled. The same file
   also stores the direct-mode radio configuration and front-end overrides
@@ -155,7 +158,8 @@ flipper_apps/              host applications: Python common library,
   flash requests. Starting an app resets the IPC and filesystem root, calls
   `prepare` on core 0, launches core 1 and exposes the `Mesh Console` ring;
   stopping runs `cleanup`, parks core 1, closes the filesystem and returns the
-  radio to the direct radio service.
+  radio to the direct radio service. Core 0 holds the heap lock while it resets
+  core 1, so a reset never leaves the lock taken.
 - Core 1 is bare metal with a 24 KB stack and the generic Arduino shim in
   `lib/arduino/`. It has no allocator of its own: both cores share the single
   Furi heap in `corelibs/lib/furi/core/memmgr_heap.c`. The heap serializes
@@ -169,7 +173,8 @@ flipper_apps/              host applications: Python common library,
   is suspended); `free_blocks` allocates its snapshot after unlocking, not
   under the lock. Single-core targets get weak no-op/`true` defaults for
   these HAL hooks; no feature-defines or inline-weak pragmas are involved. Its only enabled interrupt is
-  `SIO_IRQ_FIFO` for the radio event callback; control requests use the shared
+  `SIO_IRQ_FIFO` for the radio event callback (core 0 also sends a wake token
+  through it to end core 1's idle sleep); control requests use the shared
   mailbox.
 - Core 1 has no GPIO IPC and no board pins. Arduino `pinMode`/`digitalWrite`/
   `digitalRead` are no-ops on core 1; all pin and front-end control belongs to
@@ -228,7 +233,9 @@ disables XIP.
   - `radio` is the existing `RadioConfig` message, reusing the same schema as
     RPC;
   - `frontend` is `FrontendConfig` with the front-end/LNA modes (`auto`, `on`,
-    `off`) and the filter selection (`auto` plus the manual filter value).
+    `off`) and the filter selection (`auto` plus the manual filter value);
+  - `power` is `PowerConfig` with the idle sleep mode (`wfi`, `deep`, `off`)
+    and the core clock in MHz (`0` selects the board default, 48 MHz).
 
   Radio configuration changes are written by the radio service after a
   successful direct-mode configure operation; `radio frontend` changes are
@@ -321,6 +328,9 @@ The main CLI shell on CDC 1 provides `help`, `uptime`, `log`, `top`, `free`,
 ```
 mode [raw|meshcore|meshtastic]  - switch mode or print current mode/state
 bootloader                      - reboot to USB bootloader (BOOTSEL)
+power                           - core clock, sleep mode, share of time each core slept
+power clock <48|150>            - core clock in MHz (saved, default 48)
+power sleep <off|wfi|deep>      - idle sleep of both cores (saved, default wfi)
 gpio <pin_name> [0|1]           - debug GPIO access (raw mode only)
 unit_tests                      - run on-device unit tests
 
@@ -340,6 +350,26 @@ radio regs write <addr> <hex>   - write radio registers
 radio reset | radio sleep       - hardware reset / warm radio sleep
 radio diag                      - dump GPIO levels and last 16 SPI transfers, then reinitialize
 ```
+
+`power` settings work in every mode and are saved to `/settings.conf`; saving
+restarts an active mesh protocol. `wfi` stops the core clocks while a core has
+no work; `deep` also gates the peripheral clocks that are not needed while both
+cores sleep (USB, timer, GPIO/SIO and PIO keep running, a 1 ms timer wakes core
+0 for the FreeRTOS tick). `deep` starts only 10 s after USB has been configured
+and falls back to `wfi` while the bus is unconfigured or suspended, so the
+host can always enumerate the device. USB stays connected in every mode.
+
+Measured module current with USB connected (the receive front-end LNA/PA rail
+is separate and not included):
+
+| Meshtastic, receiving | `off` | `wfi` | `deep` |
+|---|---|---|---|
+| 150 MHz | 31.1 mA | 24.5 mA | 21.0 mA |
+| 48 MHz | 17.9 mA | 15.9 mA | 15.4 mA |
+
+At 48 MHz with `deep`: `raw` with the SX1262 asleep 7.5 mA (RP2350 and USB),
+SX1262 in standby 8.1 mA, continuous receive 13.3 mA, Meshtastic 15.4 mA,
+MeshCore 15.7 mA.
 
 Numbers accept decimal, `0x` hex and `0b` binary forms. `gpio` names are
 `sx_nrst`, `fe`, `lna`, `filter_a`, `filter_b`, `sx_busy`, `sx_dio1` and
@@ -380,6 +410,9 @@ The MeshCore service runs the upstream companion application on core 1:
   `/meshcore` in the shared littlefs partition.
 - In `meshcore` mode, `Mesh Console` is the MeshCore companion serial console
   (framed binary companion protocol). There is no BLE or other radio interface.
+- `MeshApp` is created once and kept across protocol restarts: MeshCore
+  allocates its millisecond clock and packet pool with `new` and never frees
+  them, so deleting it would leak them on every restart.
 
 ## Meshtastic mode
 
@@ -406,6 +439,24 @@ The Meshtastic service runs a headless Meshtastic firmware build on core 1:
   appear under `/meshtastic` in the shared littlefs partition.
 - In `meshtastic` mode, `Mesh Console` carries Meshtastic's framed protobuf
   PhoneAPI console. There is no BLE, Wi-Fi or GPS enabled in this build.
+- Upstream `setup()` runs once per boot; later starts only re-initialize the
+  radio interface, after unsubscribing its observers so they are not
+  registered twice.
+- Closing the `Mesh Console` port ends the PhoneAPI session, so packets
+  received while no client is connected stay queued for the next one.
+- PKI is enabled (`KeyVerificationModule`): encrypted direct messages work
+  with stock nodes.
+
+## Known issues
+
+- RSSI is not corrected for the receive LNA gain: with the LNA on, reported
+  RSSI is about 20 dB high (SNR is not affected).
+- `BOARD_RADIO_FE_GAIN_DB` is 0, so the transmit front-end gain is not
+  subtracted: a protocol may request up to +22 dBm on the SX1262 and the power
+  at the antenna is higher than the requested value.
+- A debugger reset (`SYSRESETREQ`) does not clear the `deep` clock gating; clear
+  `CLOCKS_SLEEP_EN0/1` (0x400100b4/0x400100b8) before `reset run`. Firmware
+  reboots go through the watchdog and are not affected.
 
 ## Building
 

@@ -15,6 +15,7 @@
 #include <furi_hal.h>
 #include <furi_hal_interrupt.h>
 #include <furi_hal_usb_cdc.h>
+#include <furi_hal_power.h>
 #include <radio/radio.h>
 #include <api_lock.h>
 
@@ -120,6 +121,10 @@ static void mesh_backend_cdc_pump(MeshBackend* instance) {
 
     const bool usb_ready = tud_ready();
     const bool host = usb_ready && tud_cdc_n_connected(MESH_CDC_IF_NUM);
+    mesh_ipc_shared.host_connected = host ? 1U : 0U;
+    mesh_ipc_shared.idle_mode = (uint32_t)furi_hal_power_get_idle_now();
+    static uint32_t wake_divider;
+    bool wake = (++wake_divider % 5U) == 0U;
 
     /* host -> core 1 console ring */
     if(usb_ready) {
@@ -130,7 +135,11 @@ static void mesh_backend_cdc_pump(MeshBackend* instance) {
                 break;
             }
             (void)mesh_ipc_ring_write(&mesh_ipc_shared.h2m, rx_buf, (uint32_t)length);
+            wake = true;
         }
+    }
+    if(wake) {
+        mesh_ipc_wake_core1();
     }
 
     /* core 1 console ring -> host (discard when no host is reading) */
@@ -468,7 +477,15 @@ static bool mesh_backend_service_request(
 
 bool mesh_backend_service_start(MeshBackend* instance, const MeshBackendApp* app) {
     furi_check(instance);
-    return mesh_backend_service_request(instance, MeshBackendCommandTypeStart, app);
+    if(!mesh_backend_service_request(instance, MeshBackendCommandTypeStart, app)) {
+        return false;
+    }
+    /* a stop during the protocol setup leaks what the setup allocated: return once core 1 is up */
+    const uint32_t start = furi_get_tick();
+    while(!instance->core1_ready && !instance->core1_error && (furi_get_tick() - start < 30000U)) {
+        furi_delay_ms(10);
+    }
+    return true;
 }
 
 bool mesh_backend_service_stop(MeshBackend* instance) {

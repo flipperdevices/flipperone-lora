@@ -58,9 +58,17 @@ extern "C" void __not_in_flash_func(mesh_arduino_radio_irq_dispatch)(void) {
 void delay(unsigned long ms) {
     uint32_t start = time_us_32();
     uint32_t duration_us = (uint32_t)ms * 1000UL;
-    while((uint32_t)(time_us_32() - start) < duration_us) {
-        mesh_ipc_poll();
-        tight_loop_contents();
+    for(;;) {
+        const uint32_t elapsed = time_us_32() - start;
+        if(elapsed >= duration_us) {
+            break;
+        }
+        if(duration_us - elapsed > 2000UL) {
+            mesh_ipc_idle();
+        } else {
+            mesh_ipc_poll();
+            tight_loop_contents();
+        }
     }
 }
 

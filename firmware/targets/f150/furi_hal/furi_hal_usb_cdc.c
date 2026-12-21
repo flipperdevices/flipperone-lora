@@ -117,23 +117,28 @@ cdc_line_coding_t* furi_hal_cdc_get_port_settings(uint8_t if_num) {
     return &line_coding;
 }
 
+bool furi_hal_cdc_is_ready(void) {
+    return tud_ready();
+}
+
 uint8_t furi_hal_cdc_get_ctrl_line_state(uint8_t if_num) {
     return tud_cdc_n_get_line_state(if_num);
 }
 
-void furi_hal_cdc_send(uint8_t if_num, uint8_t* buf, uint16_t len) {
+bool furi_hal_cdc_send(uint8_t if_num, uint8_t* buf, uint16_t len) {
     FuriStatus status = furi_mutex_acquire(furi_hal_usb_cdc_mutex, FURI_HAL_USB_CDC_DEADLOCK_TIMEOUT_MS);
 
     if(status == FuriStatusErrorTimeout) {
         FURI_LOG_E(TAG, "USB CDC DEADLOCK timeout");
-        return;
+        return false;
     }
 
     furi_check(status == FuriStatusOk);
 
     static uint64_t last_avail_time;
+    int i = 0;
     if(tud_ready()) {
-        for(int i = 0; i < len;) {
+        while(i < len) {
             int n = len - i;
             int avail = (int)tud_cdc_n_write_available(if_num);
             if(n > avail) n = avail;
@@ -156,6 +161,7 @@ void furi_hal_cdc_send(uint8_t if_num, uint8_t* buf, uint16_t len) {
     }
 
     furi_check(furi_mutex_release(furi_hal_usb_cdc_mutex) == FuriStatusOk);
+    return i > 0;
 }
 
 int32_t furi_hal_cdc_receive(uint8_t if_num, uint8_t* buf, uint16_t length) {

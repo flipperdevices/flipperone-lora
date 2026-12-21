@@ -16,6 +16,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <furi_hal_power.h>
 
 #include <radio/radio_frontend.h>
 #include <sx1262/sx1262.h>
@@ -57,6 +58,11 @@ bool mesh_settings_frontend_load(
     RadioFrontendFilter* filter);
 
 /** Persist the front-end modes and filter selection. */
+/** Idle sleep mode and core clock (0 MHz = board default); false when nothing is stored */
+bool mesh_settings_power_load(FuriHalPowerIdle* idle, uint32_t* clock_mhz);
+
+bool mesh_settings_power_save(FuriHalPowerIdle idle, uint32_t clock_mhz);
+
 bool mesh_settings_frontend_save(
     RadioFrontendMode fe_mode,
     RadioFrontendMode lna_mode,

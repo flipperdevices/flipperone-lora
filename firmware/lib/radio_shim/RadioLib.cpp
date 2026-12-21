@@ -458,9 +458,7 @@ float SX1262::getRSSI() {
 
 float SX1262::getRSSI(bool packet) {
     if(packet) {
-        if(!rxLoaded) {
-            return 0.0f;
-        }
+        /* last packet, valid after startReceive() as in RadioLib */
         return lastRx.rssi;
     }
     float rssi = 0.0f;
@@ -474,16 +472,10 @@ float SX1262::getRSSI(bool packet) {
 }
 
 float SX1262::getSNR() {
-    if(!rxLoaded) {
-        return 0.0f;
-    }
     return lastRx.snr;
 }
 
 float SX1262::getFrequencyError() {
-    if(!rxLoaded) {
-        return 0.0f;
-    }
     /* The driver reports Hz; RadioLib returns kHz. */
     return (float)lastRx.frequency_error / 1000.0f;
 }

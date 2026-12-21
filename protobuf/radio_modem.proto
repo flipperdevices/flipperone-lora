@@ -363,9 +363,21 @@ message FrontendConfig {
     FrontendFilter filter = 4;
 }
 
+enum PowerSleep {
+    POWER_SLEEP_WFI = 0;
+    POWER_SLEEP_DEEP = 1;
+    POWER_SLEEP_OFF = 2;
+}
+
+message PowerConfig {
+    PowerSleep sleep = 1;
+    uint32 clock_mhz = 2; // 0 = board default (48 MHz)
+}
+
 message DeviceSettings {
     uint32 version = 1; // format version, currently 1
     DeviceMode mode = 2;
     RadioConfig radio = 3;
     FrontendConfig frontend = 4;
+    PowerConfig power = 5;
 }

@@ -70,14 +70,18 @@ static void cli_vcp_maybe_send_data(CliVcp* cli_vcp) {
     if(!cli_vcp->own_pipe) return;
 
     size_t length = pipe_bytes_available(cli_vcp->own_pipe);
-    if(length > 0) {
+    /* not configured: keep the data in the pipe, the next Tx event resumes sending */
+    if(length > 0 && furi_hal_cdc_is_ready()) {
         cli_vcp->is_currently_transmitting = true;
         uint8_t buf[USB_CDC_PKT_LEN];
         size_t to_receive_from_pipe = MIN(sizeof(buf), pipe_bytes_available(cli_vcp->own_pipe));
         length = pipe_receive(cli_vcp->own_pipe, buf, to_receive_from_pipe);
         furi_check(length == to_receive_from_pipe);
         CLI_VCP_DEBUG(TAG, "cdc_send length=%zu", length);
-        furi_hal_cdc_send(VCP_IF_NUM, buf, length);
+        if(!furi_hal_cdc_send(VCP_IF_NUM, buf, length)) {
+            /* no TxDone will come for this packet */
+            cli_vcp->is_currently_transmitting = false;
+        }
     } else {
         cli_vcp->is_currently_transmitting = false;
     }
@@ -231,6 +235,8 @@ static void cli_vcp_event_happened(FuriEventLoopObject* object, void* context) {
         if(cli_vcp->is_connected) {
             FURI_LOG_D(TAG, "Disconnected");
             cli_vcp->is_connected = false;
+            /* the port may close with a packet in flight: its TxDone never comes */
+            cli_vcp->is_currently_transmitting = false;
 
             // disconnect our side of the pipe
             pipe_detach_from_event_loop(cli_vcp->own_pipe);
@@ -252,6 +258,7 @@ static void cli_vcp_event_happened(FuriEventLoopObject* object, void* context) {
         if(!cli_vcp->is_connected) {
             FURI_LOG_D(TAG, "Connected");
             cli_vcp->is_connected = true;
+            cli_vcp->is_currently_transmitting = false;
             cli_vcp->main_registry = furi_record_open(RECORD_CLI);
             // start shell thread
             PipeSideBundle bundle = pipe_alloc(VCP_BUF_SIZE, 1);
@@ -265,6 +272,8 @@ static void cli_vcp_event_happened(FuriEventLoopObject* object, void* context) {
             cli_vcp->shell = cli_shell_alloc(cli_main_motd, NULL, cli_vcp->shell_pipe, cli_vcp->main_registry, NULL);
             cli_shell_set_prompt(cli_vcp->shell, CLI_VCP_SHELL_PROMPT);
             cli_shell_start(cli_vcp->shell);
+            /* Rx may have arrived before the pipe existed */
+            cli_vcp_maybe_receive_data(cli_vcp);
         }
     }
 }

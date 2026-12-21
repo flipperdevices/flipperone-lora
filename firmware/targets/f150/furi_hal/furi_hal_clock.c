@@ -6,6 +6,10 @@
 #include <hardware/structs/rosc.h>
 #include <hardware/clocks.h>
 #include <furi_hal_gpio.h>
+#include <pico/stdlib.h>
+#include <uart_pio.h>
+
+extern uint32_t SystemCoreClock;
 
 #define TAG "FuriHalClock"
 
@@ -45,6 +49,38 @@ void furi_hal_clock_deinit_early(void) {
 
 FURI_ALWAYS_INLINE void furi_hal_clock_init(void) {
     clocks_init();
+}
+
+bool furi_hal_clock_set_sys_mhz(uint32_t mhz) {
+    if((mhz != 48U) && (mhz != 150U)) {
+        return false;
+    }
+    if(furi_hal_clock_get_sys_mhz() == mhz) {
+        return true;
+    }
+
+    bool ok = true;
+    FURI_CRITICAL_ENTER();
+    if(mhz == 48U) {
+        set_sys_clock_48mhz();
+    } else {
+        ok = set_sys_clock_khz(150000, false);
+    }
+    /* the FreeRTOS tick counts core clock cycles */
+    SystemCoreClock = clock_get_hz(clk_sys);
+    systick_hw->rvr = (SystemCoreClock / 1000U) - 1U;
+    systick_hw->cvr = 0;
+    FURI_CRITICAL_EXIT();
+
+    /* PIO divides the core clock; SPI is reconfigured on every acquire */
+    if(uart_pio_is_init()) {
+        uart_pio_set_baud_rate(uart_pio_get_baud_rate());
+    }
+    return ok;
+}
+
+uint32_t furi_hal_clock_get_sys_mhz(void) {
+    return clock_get_hz(clk_sys) / 1000000U;
 }
 
 void furi_hal_clock_suspend_tick(void) {

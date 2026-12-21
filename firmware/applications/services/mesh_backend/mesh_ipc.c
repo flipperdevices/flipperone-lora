@@ -5,6 +5,8 @@
 #include <pico/platform.h>
 #include <pico/time.h>
 #include <hardware/sync.h>
+#include <hardware/structs/scb.h>
+#include <furi_hal_power.h>
 #include <string.h>
 
 MeshIpcShared mesh_ipc_shared;
@@ -72,6 +74,7 @@ void mesh_ipc_reset(void) {
     shared->flash_pause_ack = 0;
     shared->core1_ready = 0;
     shared->core1_error = 0;
+    shared->host_connected = 0;
     shared->core1_message[0] = '\0';
     __dmb();
     mesh_ipc_seq = 0;
@@ -123,7 +126,7 @@ bool mesh_flash_pause_core1(uint32_t timeout_ms) {
     __dmb();
     shared->flash_pause_req = 1U;
     __dmb();
-    __sev();
+    mesh_ipc_wake_core1();
 
     uint64_t deadline = time_us_64() + (uint64_t)timeout_ms * 1000ULL;
     while(shared->flash_pause_ack == 0U) {
@@ -269,6 +272,46 @@ int mesh_ipc_serial_read_byte(void) {
         return (int)byte;
     }
     return -1;
+}
+
+bool mesh_ipc_serial_host_connected(void) {
+    return mesh_ipc_shared.host_connected != 0U;
+}
+
+void __not_in_flash_func(mesh_ipc_wake_core1)(void) {
+    __sev();
+    /* SEV does not end a deep sleep, the FIFO interrupt does */
+    if((mesh_ipc_shared.core1_sleeping != 0U) && multicore_fifo_wready()) {
+        sio_hw->fifo_wr = MESH_IPC_WAKE;
+    }
+}
+
+void __not_in_flash_func(mesh_ipc_idle)(void) {
+    static uint64_t idle_us;
+
+    mesh_core1_flash_pause_point();
+    const uint32_t mode = mesh_ipc_shared.idle_mode;
+    if(mode == (uint32_t)FuriHalPowerIdleOff) {
+        return;
+    }
+    const uint32_t start = time_us_32();
+    mesh_ipc_shared.core1_sleeping = 1U;
+    __dmb();
+    /* core 0 drops the mode before checking core1_sleeping */
+    if((mode != (uint32_t)FuriHalPowerIdleDeep) ||
+       ((mesh_ipc_shared.idle_mode == (uint32_t)FuriHalPowerIdleDeep) &&
+        (mesh_ipc_shared.flash_pause_req == 0U))) {
+        if(mode == (uint32_t)FuriHalPowerIdleDeep) {
+            scb_hw->scr |= M33_SCR_SLEEPDEEP_BITS;
+        }
+        __wfe();
+        scb_hw->scr &= ~M33_SCR_SLEEPDEEP_BITS;
+    }
+    mesh_ipc_shared.core1_sleeping = 0U;
+    __dmb();
+    idle_us += time_us_32() - start;
+    mesh_ipc_shared.core1_idle_ms = (uint32_t)(idle_us / 1000ULL);
+    mesh_core1_flash_pause_point();
 }
 
 void mesh_ipc_poll(void) {

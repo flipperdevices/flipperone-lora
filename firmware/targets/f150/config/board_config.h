@@ -94,3 +94,6 @@
  */
 #define MESH_FS_FLASH_OFFSET (0x100000UL)
 #define MESH_FS_FLASH_SIZE   (0x100000UL)
+
+/** Core clock when /settings.conf stores none, MHz (`power clock` overrides it) */
+#define BOARD_SYS_CLOCK_DEFAULT_MHZ (48U)

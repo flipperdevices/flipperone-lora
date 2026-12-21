@@ -89,6 +89,7 @@ extern "C" void meshcore_app_run(void) {
     mesh_app->mesh.begin();
 
     mesh_app->usb_serial_interface.begin(Serial);
+    (void)mesh_app->interface_manager.removeInterface(&mesh_app->usb_serial_interface);
     mesh_app->interface_manager.addInterface(InterfaceType::USB, &mesh_app->usb_serial_interface);
     mesh_app->mesh.startInterface(mesh_app->interface_manager);
 
@@ -106,14 +107,14 @@ extern "C" void meshcore_app_run(void) {
         sensors.loop();
         rtc_clock.tick();
         mesh_ipc_poll();
+        if(!mesh_app->mesh.hasPendingWork() && (Serial.available() == 0)) {
+            mesh_ipc_idle();
+        }
     }
 }
 
+/* MeshApp stays allocated: MeshCore creates its clock and packet pool with new and never frees them */
 extern "C" void meshcore_app_cleanup(void) {
-    if(mesh_app != NULL) {
-        delete mesh_app;
-        mesh_app = NULL;
-    }
     mesh_ipc_shared.core1_ready = 0;
     __dmb();
 }
