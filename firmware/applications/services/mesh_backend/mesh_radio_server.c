@@ -33,7 +33,6 @@
 #endif
 
 #define MESH_RADIO_CAD_TIMEOUT_MS (200U)
-#define MESH_RADIO_REGISTER_PATCH  0x08B5U
 
 static Sx1262* mesh_radio_driver;
 static MeshRadioParams mesh_radio_last_params;
@@ -175,17 +174,10 @@ static Sx1262Status mesh_radio_apply_params(const MeshRadioParams* params) {
         return status;
     }
 
-    /* Board-level SX1262 settings: 140 mA OCP limit and the extra sensitivity
-     * patch register used by the Flipper LoRa module. */
+    /* Board-level SX1262 settings: 140 mA OCP limit. The 0x8B5 RX sensitivity
+     * patch lives in the driver's register fixes so raw mode gets it too. */
     uint8_t ocp = (uint8_t)(SX126X_CURRENT_LIMIT / 2.5f);
     (void)sx1262_write_register(mesh_radio_driver, SX1262_REG_OCP_CONFIGURATION, &ocp, 1);
-
-    uint8_t patch = 0;
-    if(sx1262_read_register(mesh_radio_driver, MESH_RADIO_REGISTER_PATCH, &patch, 1) ==
-       Sx1262StatusOk) {
-        patch |= 0x01U;
-        (void)sx1262_write_register(mesh_radio_driver, MESH_RADIO_REGISTER_PATCH, &patch, 1);
-    }
 
     mesh_radio_last_params = *params;
     mesh_radio_has_params = true;

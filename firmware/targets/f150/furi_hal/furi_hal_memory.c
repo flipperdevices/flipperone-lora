@@ -3,6 +3,46 @@
 
 #include <rp2350_linker.h>
 #include <pico.h>
+#include <pico/runtime_init.h>
+#include <hardware/sync.h>
+
+#define FURI_HAL_MEMORY_HEAP_SPINLOCK_ID     PICO_SPINLOCK_ID_CLAIM_FREE_FIRST
+#define FURI_HAL_MEMORY_HEAP_LOCK_OWNER_NONE (0xFFFFFFFFu)
+
+static volatile uint32_t furi_hal_memory_heap_lock_owner =
+    FURI_HAL_MEMORY_HEAP_LOCK_OWNER_NONE;
+static volatile uint32_t furi_hal_memory_heap_lock_depth;
+
+/* Claim the lock during preinit, before any C++ global constructor or SDK
+ * library can allocate from the heap and before any other dynamic spinlock
+ * claim can pick this slot. */
+static void furi_hal_memory_heap_lock_init(void) {
+    furi_hal_memory_heap_lock_owner = FURI_HAL_MEMORY_HEAP_LOCK_OWNER_NONE;
+    furi_hal_memory_heap_lock_depth = 0U;
+    spin_lock_claim(FURI_HAL_MEMORY_HEAP_SPINLOCK_ID);
+    __dmb();
+}
+PICO_RUNTIME_INIT_FUNC(furi_hal_memory_heap_lock_init, "10000");
+
+void furi_hal_memory_lock(void) {
+    const uint32_t core = get_core_num();
+    if(furi_hal_memory_heap_lock_owner == core) {
+        furi_hal_memory_heap_lock_depth++;
+        return;
+    }
+    spin_lock_unsafe_blocking(spin_lock_instance(FURI_HAL_MEMORY_HEAP_SPINLOCK_ID));
+    furi_hal_memory_heap_lock_owner = core;
+    furi_hal_memory_heap_lock_depth = 1U;
+}
+
+void furi_hal_memory_unlock(void) {
+    const uint32_t depth = furi_hal_memory_heap_lock_depth - 1U;
+    furi_hal_memory_heap_lock_depth = depth;
+    if(depth == 0U) {
+        furi_hal_memory_heap_lock_owner = FURI_HAL_MEMORY_HEAP_LOCK_OWNER_NONE;
+        spin_unlock_unsafe(spin_lock_instance(FURI_HAL_MEMORY_HEAP_SPINLOCK_ID));
+    }
+}
 
 static FuriHalMemoryRegion memory_regions[] = {
     {

@@ -8,6 +8,7 @@
 #include <furi_hal_debug.h>
 #include <furi_hal_gpio.h>
 #include <furi_hal_resources.h>
+#include <pico.h>
 #include <pico/time.h>
 #include <applications.h>
 
@@ -23,6 +24,10 @@ void furi_hal_os_tick(void) {
     if(xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
         SysTick_Handler();
     }
+}
+
+bool furi_hal_os_is_scheduler_core(void) {
+    return get_core_num() == 0U;
 }
 
 static inline bool furi_hal_os_deep_sleep_available(void) {

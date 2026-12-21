@@ -81,6 +81,18 @@ void furi_hal_memory_set_heap_track_mode(FuriHalMemoryHeapTrackMode mode);
  */
 FuriHalMemoryHeapTrackMode furi_hal_memory_get_heap_track_mode(void);
 
+/**
+ * @brief Serialize access to the shared Furi heap across cores.
+ *
+ * Corelibs supplies weak no-op defaults; a multi-core target overrides them.
+ * The lock is recursive on the owning core; the matching unlock must be called
+ * in reverse order.
+ */
+void furi_hal_memory_lock(void);
+
+/** Release one level of the shared Furi heap lock. */
+void furi_hal_memory_unlock(void);
+
 #ifdef __cplusplus
 }
 #endif

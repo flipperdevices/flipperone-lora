@@ -158,14 +158,24 @@ flipper_apps/              host applications: Python common library,
   flash requests. Starting an app resets the IPC and filesystem root, calls
   `prepare` on core 0, launches core 1 and exposes the `Mesh Console` ring;
   stopping runs `cleanup`, parks core 1, closes the filesystem and returns the
-  radio to the direct radio service. Core 0 holds the heap spinlock while it
-  resets core 1, so a reset never leaves the lock taken.
+  radio to the direct radio service. Core 0 holds the heap lock while it resets
+  core 1, so a reset never leaves the lock taken.
 - Core 1 is bare metal with a 24 KB stack and the generic Arduino shim in
   `lib/arduino/`. It has no allocator of its own: both cores share the single
-  Furi heap, serialized by a hardware spinlock with scheduler-aware wrappers in
-  `mesh_backend/mesh_core1.c`. Its only enabled interrupt is `SIO_IRQ_FIFO` for
-  the radio event callback (core 0 also sends a wake token through it to end
-  core 1's idle sleep); control requests use the shared mailbox.
+  Furi heap in `corelibs/lib/furi/core/memmgr_heap.c`. The heap serializes
+  access with a recursive HAL memory lock (`furi_hal_memory_lock/unlock`,
+  hardware spinlock claimed in preinit on f150) and only calls FreeRTOS
+  scheduler functions on the scheduler core (`furi_hal_os_is_scheduler_core`,
+  core 0 on f150); off it, heap thread tracing is skipped. On the scheduler
+  core the lock suspends the scheduler for the free-list mutation only and
+  releases both before validation, `furi_check`/assert reporting, debug prints
+  or `memset` (log handlers take mutexes and cannot block while the scheduler
+  is suspended); `free_blocks` allocates its snapshot after unlocking, not
+  under the lock. Single-core targets get weak no-op/`true` defaults for
+  these HAL hooks; no feature-defines or inline-weak pragmas are involved. Its only enabled interrupt is
+  `SIO_IRQ_FIFO` for the radio event callback (core 0 also sends a wake token
+  through it to end core 1's idle sleep); control requests use the shared
+  mailbox.
 - Core 1 has no GPIO IPC and no board pins. Arduino `pinMode`/`digitalWrite`/
   `digitalRead` are no-ops on core 1; all pin and front-end control belongs to
   core 0.
@@ -183,9 +193,11 @@ The facade maps configuration, start RX/TX, IRQ status, packet read, RSSI, CAD
 and random calls to the high-level `MeshIpcOpRadio` operations served by core 0.
 Configuration setters mark the facade state dirty and push
 `MeshRadioOpConfigure` before `StartRx`, `StartTx` or `ScanChannel`. The core 0
-radio server owns the SX1262 driver, board-level TCXO/OCP/0x8B5 settings and the
-receive front-end; `radio_frontend` controls FE power, LNA and band filters on
-core 0, and the mesh radio server drives the TX LED.
+radio server owns the SX1262 driver, board-level TCXO/OCP settings and the
+receive front-end (the RX sensitivity patch for register 0x8B5 is enabled by
+`BOARD_SX1262_RX_SENSITIVITY_PATCH` in `board_config.h` and applied by the
+driver in every mode, including raw); `radio_frontend` controls FE power, LNA
+and band filters on core 0, and the mesh radio server drives the TX LED.
 
 DIO1 is owned by the core 0 radio service. In external radio mode its GPIO
 interrupt callback runs the RAM-resident `mesh_radio_server_dio1_hook()`, which
@@ -221,7 +233,7 @@ disables XIP.
   - `radio` is the existing `RadioConfig` message, reusing the same schema as
     RPC;
   - `frontend` is `FrontendConfig` with the front-end/LNA modes (`auto`, `on`,
-    `off`) and the filter selection (`auto` plus the manual filter value).
+    `off`) and the filter selection (`auto` plus the manual filter value);
   - `power` is `PowerConfig` with the idle sleep mode (`wfi`, `deep`, `off`)
     and the core clock in MHz (`0` selects the board default, 48 MHz).
 

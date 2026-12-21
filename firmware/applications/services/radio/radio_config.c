@@ -14,6 +14,7 @@ void radio_service_apply_board_config(Sx1262Config* config) {
     config->pa_duty_cycle = BOARD_SX1262_PA_DUTY_CYCLE;
     config->hp_max = BOARD_SX1262_HP_MAX;
     config->fallback_mode = BOARD_SX1262_FALLBACK_MODE;
+    config->rx_sensitivity_patch = BOARD_SX1262_RX_SENSITIVITY_PATCH;
 }
 
 bool radio_service_config_within_board_limits(const Sx1262Config* config) {
