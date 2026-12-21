@@ -6,6 +6,7 @@
 
 #include "cli_command_gpio.h"
 #include "cli_command_system.h"
+#include "cli_command_mode.h"
 #include "cli_commands_common.h"
 #include "cli_vcp.h"
 
@@ -17,6 +18,7 @@ static void cli_commands_init(CliRegistry* registry) {
     cli_registry_add_command(registry, "free_blocks", CliCommandFlagParallelSafe, cli_command_free_blocks, NULL);
     cli_registry_add_command(registry, "gpio", CliCommandFlagParallelSafe, cli_command_gpio, NULL);
     cli_registry_add_command(registry, "bootloader", CliCommandFlagDefault, cli_command_bootloader, NULL);
+    cli_registry_add_command(registry, "mode", CliCommandFlagDefault, cli_command_mode, NULL);
 
     for(size_t i = 0; i < FLIPPER_CLI_COMMANDS_COUNT; i++) {
         const FlipperInternalCommandApplication* command = &FLIPPER_CLI_COMMANDS[i];
@@ -29,6 +31,9 @@ int32_t cli_on_system_start(void* p) {
     CliRegistry* registry = cli_registry_alloc();
     cli_commands_init(registry);
     furi_record_create(RECORD_CLI, registry);
+    /* Restore the stored device mode before the CLI console starts accepting
+     * commands, so the settings file is only read by this thread at boot. */
+    cli_command_mode_restore();
     CliVcp* cli_vcp = furi_record_open(RECORD_CLI_VCP);
     cli_vcp_enable(cli_vcp);
     furi_record_close(RECORD_CLI_VCP);

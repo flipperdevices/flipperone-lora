@@ -62,7 +62,7 @@ uint32_t sx1262_airtime_us(const Sx1262Config* config, size_t payload_len) {
             blocks = 0;
         }
 
-        uint32_t coding_rate = (uint32_t)lora->coding_rate + 4U;
+        uint32_t coding_rate = (uint32_t)lora->coding_rate + 5U;
         uint32_t payload_symbols = 8U + (uint32_t)blocks * coding_rate;
         return (uint32_t)(airtime + (uint64_t)payload_symbols * symbol_us);
     }

@@ -15,10 +15,6 @@
 #define RADIO_TAG            "RadioService"
 #define RADIO_CMD_QUEUE_LEN  (8U)
 #define RADIO_EVENT_FLAG_IRQ (1U << 0)
-/** a packet boundary was crossed, hop now (receiver driven) */
-#define RADIO_EVENT_FLAG_HOP (1U << 1)
-/** hop timer tick (transmitter pacing, receiver sweep and watchdog) */
-#define RADIO_EVENT_FLAG_SLOT (1U << 2)
 
 /** Background noise floor: how many idle samples one measurement averages */
 #define RADIO_NOISE_SAMPLES   (32U)
@@ -53,9 +49,9 @@ typedef enum {
     RadioCommandTypeResetStats,
     RadioCommandTypeTestStart,
     RadioCommandTypeTestStop,
-    RadioCommandTypeFhssConfigure,
-    RadioCommandTypeFhssGetConfig,
     RadioCommandTypeNoiseCalibrate,
+    RadioCommandTypeExternalEnter,
+    RadioCommandTypeExternalExit,
 } RadioCommandType;
 
 typedef struct {
@@ -84,7 +80,10 @@ typedef struct {
         struct {
             bool preamble;
         } test;
-        FhssConfig fhss;
+        struct {
+            RadioServiceDio1Hook hook;
+            void* context;
+        } external;
         RadioStats stats;
     };
 } RadioCommand;
@@ -133,26 +132,6 @@ struct RadioService {
     uint32_t rx_sequence;
     bool test_mode;
 
-    /* FHSS engine, see radio_fhss.c */
-    FhssConfig fhss_config;
-    uint8_t fhss_sequence[FHSS_SEQUENCE_LEN];
-    uint16_t fhss_length;
-    uint16_t fhss_index;
-    uint16_t fhss_misses;
-    uint32_t fhss_hops;
-    uint32_t fhss_frequency;
-    uint8_t fhss_channel;
-    bool fhss_locked;
-    bool fhss_running;
-    uint8_t fhss_hunt_phase;
-    uint16_t fhss_hunt_count;
-    uint8_t fhss_packet_count;
-    uint16_t fhss_quiet_slots;
-    uint32_t fhss_slot_ms;
-    uint32_t fhss_timer_period_ms;
-    FuriTimer* fhss_timer;
-    FuriEventFlag* hop_flag;
-
     /* Background noise floor, see radio_noise.c */
     RadioNoise noise;
     FuriTimer* noise_timer;
@@ -162,6 +141,11 @@ struct RadioService {
     uint32_t noise_probe_deadline_ms;
 
     RadioStats stats;
+
+    /* External protocol owns the chip and the front-end while enabled */
+    bool external_mode;
+    RadioServiceDio1Hook dio1_hook;
+    void* dio1_hook_context;
 };
 
 /* --- radio.c -------------------------------------------------------------- */
@@ -218,38 +202,6 @@ Sx1262Status radio_service_start_rx(RadioService* instance);
 
 /** Read the received packet, update counters and publish it */
 void radio_service_rx_event(RadioService* instance, uint16_t irq);
-
-/* --- radio_fhss.c --------------------------------------------------------- */
-
-/** Allocate the hop timer, called once from the service allocator */
-void radio_fhss_init(RadioService* instance);
-
-/** Validate a configuration, rebuild the sequence, stop a running engine */
-Sx1262Status radio_fhss_configure(RadioService* instance, const FhssConfig* config);
-
-/** Arm the hop timer and serve the first slot (Tx if queued, else Rx) */
-void radio_fhss_start(RadioService* instance);
-
-/** Disarm the hop timer, the current channel and state stay as they are */
-void radio_fhss_stop(RadioService* instance);
-
-/** Serve one slot: hop, retune and start Tx or Rx, called from the event loop */
-void radio_fhss_slot(RadioService* instance);
-
-/** A packet was received: lock the sequence on the sync channel */
-void radio_fhss_on_rx_packet(RadioService* instance, size_t payload_len);
-
-/** A packet was transmitted: count it towards the next hop */
-void radio_fhss_on_tx_done(RadioService* instance);
-
-/** A packet boundary (reception) is done: schedule the hop of the receiver */
-void radio_fhss_on_packet_boundary(RadioService* instance);
-
-/** Execute the deferred hop of a received packet */
-void radio_fhss_packet_hop(RadioService* instance);
-
-/** The slot expired without a packet: count a miss, drop the lock when lost */
-void radio_fhss_on_rx_timeout(RadioService* instance);
 
 /* --- radio_noise.c -------------------------------------------------------- */
 

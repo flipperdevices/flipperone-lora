@@ -76,6 +76,7 @@ extern "C" {
 #define SX1262_REG_RTC_CTRL (0x0902U)
 #define SX1262_REG_EVENT_MASK (0x0944U)
 #define SX1262_REG_IQ_CONFIG (0x0736U)
+#define SX1262_REG_RX_SENSITIVITY_PATCH (0x08B5U)
 #define SX1262_REG_LORA_SYNC_WORD_MSB (0x0740U)
 #define SX1262_REG_LORA_SYNC_WORD_LSB (0x0741U)
 #define SX1262_REG_FREQ_ERROR (0x076BU)
@@ -93,6 +94,9 @@ extern "C" {
 /* Rx gain (REG_RX_GAIN) */
 #define SX1262_RX_GAIN_BOOSTED (0x96U)
 #define SX1262_RX_GAIN_POWER_SAVING (0x94U)
+
+/* Undocumented Heltec/Semtech RX sensitivity patch, register 0x8B5 bit 0 */
+#define SX1262_RX_SENSITIVITY_PATCH_BIT (0x01U)
 
 /* ---------------------------------------------------------------- */
 /* Command parameters                                               */
@@ -261,7 +265,6 @@ extern "C" {
 #define SX1262_IRQ_CAD_DONE (1U << 7)
 #define SX1262_IRQ_CAD_DETECTED (1U << 8)
 #define SX1262_IRQ_TIMEOUT (1U << 9)
-#define SX1262_IRQ_LR_FHSS_HOP (1U << 14)
 #define SX1262_IRQ_ALL (0x43FFU)
 #define SX1262_IRQ_NONE (0x0000U)
 

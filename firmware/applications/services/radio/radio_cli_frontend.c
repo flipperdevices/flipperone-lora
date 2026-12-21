@@ -8,6 +8,8 @@
 #include "radio_cli_i.h"
 #include "radio_frontend.h"
 
+#include <mesh_backend/mesh_settings.h>
+
 #include <board_config.h>
 
 #include <furi_hal_gpio.h>
@@ -110,6 +112,15 @@ static void radio_cli_frontend_usage(void) {
     printf("  Pick the filter by hand, or let the carrier pick it (io9, io8)\r\n");
 }
 
+static void radio_cli_frontend_save_state(void) {
+    RadioFrontendState state;
+    radio_frontend_get_state(&state);
+    if(!mesh_settings_frontend_save(
+           state.fe_mode, state.lna_mode, state.auto_filter, state.active)) {
+        FURI_LOG_W("RadioCli", "Failed to save frontend settings");
+    }
+}
+
 /** "auto", "on" or "off" */
 static bool radio_cli_frontend_mode(const FuriString* value, RadioFrontendMode* mode) {
     if(furi_string_equal_str(value, "auto")) {
@@ -140,6 +151,7 @@ static void radio_cli_frontend_fe(FuriString* args, const char* first) {
         printf("frontend needs on, off or auto\r\n");
     } else {
         radio_frontend_set_fe_mode(mode);
+        radio_cli_frontend_save_state();
         radio_cli_frontend_line();
     }
     furi_string_free(value);
@@ -153,6 +165,7 @@ static void radio_cli_frontend_lna(FuriString* args) {
         printf("lna needs on, off or auto\r\n");
     } else {
         radio_frontend_set_lna_mode(mode);
+        radio_cli_frontend_save_state();
         radio_cli_frontend_line();
     }
     furi_string_free(value);
@@ -170,6 +183,7 @@ static void radio_cli_frontend_filter(FuriString* args) {
     const char* name = furi_string_get_cstr(value);
     if(strcmp(name, "auto") == 0) {
         radio_frontend_set_auto_filter(true);
+        radio_cli_frontend_save_state();
         radio_cli_frontend_line();
     } else {
         RadioFrontendFilter filter;
@@ -187,6 +201,7 @@ static void radio_cli_frontend_filter(FuriString* args) {
             return;
         }
         radio_frontend_set_filter(filter);
+        radio_cli_frontend_save_state();
         radio_cli_frontend_line();
     }
 

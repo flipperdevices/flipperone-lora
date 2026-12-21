@@ -5,7 +5,6 @@
 #pragma once
 
 #include <furi.h>
-#include <fhss/fhss.h>
 #include <sx1262/sx1262.h>
 
 #ifdef __cplusplus
@@ -44,8 +43,6 @@ typedef struct {
             int32_t frequency_error;
             bool crc_ok;
             uint32_t sequence;
-            uint8_t channel; /**< FHSS channel index, 0xFF when hopping is off */
-            uint32_t frequency; /**< carrier the packet was received on, Hz */
         } rx;
         struct {
             uint32_t tx_id;
@@ -76,25 +73,7 @@ typedef struct {
     int32_t frequency_error;
     int16_t noise_floor_dbm; /**< dBm, background averaged while idling; 0 until measured */
     uint32_t last_rx_timestamp;
-    /* FHSS engine snapshot, all zero when hopping is off */
-    uint16_t fhss_index; /**< position in the hop sequence */
-    uint8_t fhss_channel; /**< channel index of the current slot */
-    uint32_t fhss_frequency; /**< carrier of the current slot, Hz */
-    uint32_t fhss_hops; /**< slots served since the engine started */
-    bool fhss_locked; /**< receiver is aligned with the transmitter */
 } RadioStats;
-
-/** FHSS engine state, for the CLI and diagnostics */
-typedef struct {
-    bool running; /**< the hop timer is armed */
-    bool locked; /**< receiver has found the transmitter, TX is always locked */
-    uint16_t index; /**< position in the hop sequence */
-    uint16_t sequence_length; /**< entries in the generated sequence */
-    uint8_t channel; /**< channel index of the current slot */
-    uint32_t frequency; /**< carrier of the current slot, Hz */
-    uint32_t hops; /**< slots served since start */
-    uint32_t slot_ms; /**< airtime of the current packet plus the turn-around */
-} FhssState;
 
 /** Service thread entry, spawned via FLIPPER_SERVICES */
 int32_t radio_srv(void* context);
@@ -164,24 +143,24 @@ void radio_service_get_stats(RadioService* instance, RadioStats* stats);
  */
 Sx1262Status radio_service_noise_calibrate(RadioService* instance);
 
-/**
- * Apply the FHSS configuration: validates it, rebuilds the hop sequence and
- * stops a running hop engine. With hopping enabled the radio is driven by the
- * hop timer from the next RxStart or Send on, one packet per slot.
- */
-Sx1262Status radio_service_fhss_configure(RadioService* instance, const FhssConfig* config);
-
-/** Get the active FHSS configuration */
-void radio_service_fhss_get_config(RadioService* instance, FhssConfig* config);
-
-/** Get the FHSS engine state (slot index, channel, lock) */
-void radio_service_fhss_get_state(RadioService* instance, FhssState* state);
-
 /** Reset radio counters */
 void radio_service_reset_stats(RadioService* instance);
 
 /** Get the default radio configuration for the given modulation (LoRa: SF9/BW125k, 868.3 MHz) */
 void radio_service_get_default_config(Sx1262Config* config, Sx1262Modulation modulation);
+
+/**
+ * External protocol ownership: while a mesh protocol is enabled the radio
+ * service stops touching the chip and rejects every direct host request with
+ * Sx1262StatusBusy.  The DIO1 edge is forwarded to the supplied hook; the SPI
+ * bus, reset/BUSY/DIO1 lines and front-end pins are driven through the mesh
+ * backend IPC handlers instead.
+ */
+typedef void (*RadioServiceDio1Hook)(void* context);
+
+Sx1262Status radio_service_external_enter(RadioService* instance, RadioServiceDio1Hook hook, void* context);
+Sx1262Status radio_service_external_exit(RadioService* instance);
+bool radio_service_is_external(RadioService* instance);
 
 #ifdef __cplusplus
 }

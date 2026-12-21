@@ -157,6 +157,7 @@ typedef struct {
     Sx1262FallbackMode fallback_mode;
     bool dio2_rf_switch; /**< DIO2 drives the RF switch Tx enable */
     bool rx_boosted_gain;
+    bool rx_sensitivity_patch; /**< board-level 0x8B5 bit 0 RX patch */
     uint16_t preamble_length; /**< symbols (LoRa) or bits (GFSK) */
     bool fixed_length;
     uint8_t payload_length; /**< 0..255, fixed/implicit packet length */
@@ -238,9 +239,9 @@ Sx1262Status sx1262_apply_config(Sx1262* instance, const Sx1262Config* config);
 
 /**
  * Change the carrier frequency only: standby, image calibration when the band
- * changed, SetRfFrequency. This is the fast path for frequency hopping, it
- * skips the ~34 ms apply chain (TCXO settle, Calibrate(ALL), packet layer).
- * The caller is responsible for re-arming Tx/Rx afterwards.
+ * changed, SetRfFrequency. This skips the ~34 ms apply chain (TCXO settle,
+ * Calibrate(ALL), packet layer). The caller is responsible for re-arming
+ * Tx/Rx afterwards.
  */
 Sx1262Status sx1262_set_frequency(Sx1262* instance, uint32_t frequency_hz);
 
@@ -248,15 +249,6 @@ Sx1262Status sx1262_set_frequency(Sx1262* instance, uint32_t frequency_hz);
 const Sx1262Config* sx1262_get_config(const Sx1262* instance);
 
 Sx1262Status sx1262_standby(Sx1262* instance);
-
-/**
- * Keep the reference clock running in standby (STDBY_XOSC instead of STDBY_RC).
- *
- * Leaving STDBY_RC restarts the TCXO and costs its start-up delay on every
- * Rx/Tx entry (~5 ms on this board), which caps the turn-around rate. The radio
- * service switches this on while frequency hopping and off afterwards.
- */
-void sx1262_set_fast_turnaround(Sx1262* instance, bool enabled);
 Sx1262Status sx1262_sleep(Sx1262* instance);
 
 /**
@@ -271,6 +263,24 @@ Sx1262Status sx1262_start_tx(Sx1262* instance, const uint8_t* data, size_t len, 
  * @param single     leave Rx after the first packet
  */
 Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single);
+
+/**
+ * Start reception with explicit SX1262 IRQ masks: `irq_mask` enables the chip
+ * IRQ sources, `dio1_mask` selects which of them drive DIO1.  MeshCore needs
+ * preamble/header flags readable while only RX_DONE interrupts the host.
+ */
+Sx1262Status sx1262_start_rx_ext(
+    Sx1262* instance,
+    uint32_t timeout_ms,
+    bool single,
+    uint16_t irq_mask,
+    uint16_t dio1_mask);
+
+/**
+ * Start a LoRa channel activity detection (CAD) measurement.  The caller
+ * polls the IRQ status for CAD_DONE and checks CAD_DETECTED.
+ */
+Sx1262Status sx1262_start_cad(Sx1262* instance);
 
 /**
  * Read the received packet from the radio buffer.

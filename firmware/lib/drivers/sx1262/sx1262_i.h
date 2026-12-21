@@ -21,9 +21,6 @@ struct Sx1262 {
     /** Calibration image band the chip is currently calibrated for, 0xFF when
      *  unknown (after reset, a full calibration sets it again) */
     uint8_t calibrated_band;
-    /** Standby on the crystal instead of the RC oscillator: keeps the TCXO
-     *  running and removes its start-up delay from every turn-around */
-    bool keep_xtal_on;
     uint8_t tx_buffer[264];
     uint8_t rx_buffer[264];
 };

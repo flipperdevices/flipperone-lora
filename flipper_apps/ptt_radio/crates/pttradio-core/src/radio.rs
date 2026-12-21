@@ -165,8 +165,6 @@ pub struct RxPacket {
     pub timestamp_ms: u32,
     pub crc_ok: bool,
     pub sequence: u32,
-    pub channel: u8,
-    pub frequency: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -464,8 +462,6 @@ fn on_event(shared: &Arc<Shared>, event: &Event) {
                     timestamp_ms: rx.timestamp,
                     crc_ok: rx.crc_ok,
                     sequence: rx.sequence,
-                    channel: rx.channel as u8,
-                    frequency: rx.frequency,
                 }));
             }
         }

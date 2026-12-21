@@ -27,6 +27,10 @@
 /** DIO2 drives the TX enable */
 #define BOARD_SX1262_DIO2_RF_SWITCH (true)
 
+/** Apply the undocumented SX1262 RX sensitivity patch (register 0x8B5 bit 0);
+ * set false to leave the chip's default value alone. */
+#define BOARD_SX1262_RX_SENSITIVITY_PATCH (true)
+
 /* ---------------------------------------------------------------- */
 /* SX1262 PA                                                        */
 /* ---------------------------------------------------------------- */
@@ -79,3 +83,14 @@
 #define BOARD_RADIO_FILTER_868_MAX_HZ (880500000UL)
 #define BOARD_RADIO_FILTER_915_MIN_HZ (902500000UL)
 #define BOARD_RADIO_FILTER_915_MAX_HZ (927500000UL)
+
+/* ---------------------------------------------------------------- */
+/* Mesh backend filesystem flash window                              */
+/* ---------------------------------------------------------------- */
+
+/**
+ * Internal flash window reserved for the mesh companion littlefs.
+ * Fills the upper 1 MB of the 2 MB flash, above the firmware image.
+ */
+#define MESH_FS_FLASH_OFFSET (0x100000UL)
+#define MESH_FS_FLASH_SIZE   (0x100000UL)

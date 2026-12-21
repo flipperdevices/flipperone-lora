@@ -64,14 +64,6 @@ static void radio_service_publish_tx(RadioService* instance, uint32_t tx_id, uin
 }
 
 void radio_service_start_next_tx(RadioService* instance) {
-    if(instance->fhss_running) {
-        /* the hop timer paces transmission: one packet per slot, on the
-         * channel of that slot */
-        instance->tx_active = false;
-        radio_service_set_state(instance, instance->rx_enabled ? RadioStateRx : RadioStateIdle);
-        return;
-    }
-
     /* packets that fail to start are dropped inside, so this drains them */
     while(instance->tx_count > 0) {
         if(radio_service_tx_start_front(instance)) {
@@ -130,25 +122,10 @@ void radio_service_tx_done(RadioService* instance) {
 
     radio_service_publish_tx(instance, tx_id, airtime_us, Sx1262StatusOk);
 
-    if(instance->fhss_running) {
-        /* the next packet leaves in the next slot, on the channel the hop
-         * counter picked */
-        radio_fhss_on_tx_done(instance);
-        instance->tx_active = false;
-        radio_service_set_state(instance, instance->rx_enabled ? RadioStateRx : RadioStateIdle);
-        return;
-    }
-
     radio_service_start_next_tx(instance);
 }
 
 static void radio_service_rx_timeout(RadioService* instance) {
-    if(instance->fhss_running) {
-        /* one slot without a packet: the hop engine decides what to do */
-        radio_fhss_on_rx_timeout(instance);
-        return;
-    }
-
     /* reception timed out: the radio leaves Rx on its own, the host has to
      * call RxStart again to continue listening */
     instance->stats.rx_timeouts++;

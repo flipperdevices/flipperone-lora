@@ -9,6 +9,7 @@
 #include <furi.h>
 #include <framing/rpc_framing.h>
 #include <radio/radio.h>
+#include <radio/radio_proto.h>
 #include <radio_modem.pb.h>
 
 #define RPC_TAG "RpcSrv"
@@ -59,10 +60,6 @@ void rpc_send_frame(RpcService* instance, const flipperone_radio_modem_Frame* fr
 
 /* --- rpc_codec.c ---------------------------------------------------------- */
 
-void rpc_config_from_proto(const flipperone_radio_modem_RadioConfig* src, Sx1262Config* dst);
-void rpc_config_to_proto(const Sx1262Config* src, flipperone_radio_modem_RadioConfig* dst);
-void rpc_fhss_from_proto(const flipperone_radio_modem_RadioConfig* src, FhssConfig* dst);
-void rpc_fhss_to_proto(const FhssConfig* src, flipperone_radio_modem_RadioConfig* dst);
 flipperone_radio_modem_Status rpc_status_from_sx1262(Sx1262Status status);
 void rpc_stats_to_proto(const RadioStats* src, flipperone_radio_modem_RadioStats* dst);
 

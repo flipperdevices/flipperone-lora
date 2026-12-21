@@ -2,6 +2,7 @@
 
 #include <furi_hal_resources.h>
 #include <cli/args.h>
+#include <mesh_backend/mesh_backend.h>
 
 typedef struct {
     const char* name;
@@ -108,6 +109,12 @@ static bool cli_command_gpio_parse_pin(FuriString* args, const CliGpioPinNamePai
 void cli_command_gpio(PipeSide* pipe, FuriString* args, void* context) {
     UNUSED(pipe);
     UNUSED(context);
+
+    if(mesh_backend_is_active()) {
+        printf("A mesh protocol is active; direct GPIO/modem control is unavailable\r\n");
+        printf("Disable the active mesh protocol from the main CLI to return to direct radio control\r\n");
+        return;
+    }
 
     do {
         const CliGpioPinNamePair* pin_description = NULL;

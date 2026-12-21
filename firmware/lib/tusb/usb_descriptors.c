@@ -70,6 +70,10 @@ enum {
     ITF_NUM_CDC1_COM,
     ITF_NUM_CDC1_DATA,
 #endif
+#if (CFG_TUD_CDC >= 3)
+    ITF_NUM_CDC2_COM,
+    ITF_NUM_CDC2_DATA,
+#endif
     ITF_NUM_TOTAL
 };
 
@@ -83,15 +87,45 @@ enum {
 #define CDC1_DATA_IN_EP_NUM      0x86
 #endif
 
+#if (CFG_TUD_CDC >= 3)
+#define CDC2_NOTIFICATION_EP_NUM 0x87
+#define CDC2_DATA_OUT_EP_NUM     0x08
+#define CDC2_DATA_IN_EP_NUM      0x89
+#endif
+
 #define CONFIG_TOTAL_LEN (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN * CFG_TUD_CDC)
+
+/* Same layout as TinyUSB's TUD_CDC_DESCRIPTOR, but with a string index on
+ * the CDC Data interface and on the Interface Association (iFunction) as
+ * well, so every CDC interface is named in the USB descriptors. */
+#define CDC_DESCRIPTOR_WITH_NAMES(_itfnum, _stridx, _data_stridx, _ep_notif, _ep_notif_size, _epout, _epin, _epsize) \
+    8, TUSB_DESC_INTERFACE_ASSOCIATION, _itfnum, 2, TUSB_CLASS_CDC, \
+    CDC_COMM_SUBCLASS_ABSTRACT_CONTROL_MODEL, CDC_COMM_PROTOCOL_NONE, _stridx, \
+    9, TUSB_DESC_INTERFACE, _itfnum, 0, 1, TUSB_CLASS_CDC, \
+    CDC_COMM_SUBCLASS_ABSTRACT_CONTROL_MODEL, CDC_COMM_PROTOCOL_NONE, _stridx, \
+    5, TUSB_DESC_CS_INTERFACE, CDC_FUNC_DESC_HEADER, U16_TO_U8S_LE(0x0120), \
+    5, TUSB_DESC_CS_INTERFACE, CDC_FUNC_DESC_CALL_MANAGEMENT, 0, (uint8_t)((_itfnum) + 1), \
+    4, TUSB_DESC_CS_INTERFACE, CDC_FUNC_DESC_ABSTRACT_CONTROL_MANAGEMENT, 6, \
+    5, TUSB_DESC_CS_INTERFACE, CDC_FUNC_DESC_UNION, _itfnum, (uint8_t)((_itfnum) + 1), \
+    7, TUSB_DESC_ENDPOINT, _ep_notif, TUSB_XFER_INTERRUPT, U16_TO_U8S_LE(_ep_notif_size), 16, \
+    9, TUSB_DESC_INTERFACE, (uint8_t)((_itfnum) + 1), 0, 2, TUSB_CLASS_CDC_DATA, 0, 0, _data_stridx, \
+    7, TUSB_DESC_ENDPOINT, _epout, TUSB_XFER_BULK, U16_TO_U8S_LE(_epsize), 0, \
+    7, TUSB_DESC_ENDPOINT, _epin, TUSB_XFER_BULK, U16_TO_U8S_LE(_epsize), 0
 
 uint8_t const desc_configuration[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, CONFIG_TOTAL_LEN, 0, 100),
     // Interface 0 + 1: protobuf RPC port
-    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC0_COM, 4, CDC0_NOTIFICATION_EP_NUM, 64, CDC0_DATA_OUT_EP_NUM, CDC0_DATA_IN_EP_NUM, 64),
+    CDC_DESCRIPTOR_WITH_NAMES(
+        ITF_NUM_CDC0_COM, 4, 7, CDC0_NOTIFICATION_EP_NUM, 64, CDC0_DATA_OUT_EP_NUM, CDC0_DATA_IN_EP_NUM, 64),
 #if (CFG_TUD_CDC >= 2)
     // Interface 2 + 3: CLI debug port
-    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC1_COM, 5, CDC1_NOTIFICATION_EP_NUM, 64, CDC1_DATA_OUT_EP_NUM, CDC1_DATA_IN_EP_NUM, 64),
+    CDC_DESCRIPTOR_WITH_NAMES(
+        ITF_NUM_CDC1_COM, 5, 8, CDC1_NOTIFICATION_EP_NUM, 64, CDC1_DATA_OUT_EP_NUM, CDC1_DATA_IN_EP_NUM, 64),
+#endif
+#if (CFG_TUD_CDC >= 3)
+    // Interface 4 + 5: mesh companion console
+    CDC_DESCRIPTOR_WITH_NAMES(
+        ITF_NUM_CDC2_COM, 6, 9, CDC2_NOTIFICATION_EP_NUM, 64, CDC2_DATA_OUT_EP_NUM, CDC2_DATA_IN_EP_NUM, 64),
 #endif
 };
 
@@ -119,6 +153,10 @@ char const* usbd_desc_str[] = {
     "flip_one_radio", // 3: Serials will use unique ID if possible
     "Radio Modem RPC", // 4: Interface descriptor for CDC0 (protobuf RPC)
     "Radio Modem CLI", // 5: Interface descriptor for CDC1 (CLI)
+    "Mesh Console", // 6: Interface descriptor for CDC2 (mesh companion)
+    "Radio Modem RPC Data", // 7: CDC0 data interface
+    "Radio Modem CLI Data", // 8: CDC1 data interface
+    "Mesh Console Data", // 9: CDC2 data interface
 };
 
 const uint16_t* tud_descriptor_string_cb(uint8_t index, __unused uint16_t langid) {

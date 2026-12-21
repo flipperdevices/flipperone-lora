@@ -19,12 +19,15 @@ extern "C" {
 #include "cobs_test/cobs_test.h"
 #include "crc16_test/crc16_test.h"
 #include "framing_test/framing_test.h"
-#include "fhss_test/fhss_test.h"
 #include "sx1262_test/sx1262_test.h"
 #include "pb_test/pb_test.h"
 #include "radio_limits_test/radio_limits_test.h"
 #include "frontend_test/frontend_test.h"
 #include "radio_noise_test/radio_noise_test.h"
+#include "ipc_test/ipc_test.h"
+#include "arduino_test/arduino_test.h"
+#include "mesh_core1_test/mesh_core1_test.h"
+#include "meshtastic_test/meshtastic_test.h"
 #undef TEST_FUNCTION_DECLS
 
 typedef int (*TestCallback)(void);
@@ -34,12 +37,15 @@ static TestCallback unit_test_callbacks[] = {
 #include "cobs_test/cobs_test.h"
 #include "crc16_test/crc16_test.h"
 #include "framing_test/framing_test.h"
-#include "fhss_test/fhss_test.h"
 #include "sx1262_test/sx1262_test.h"
 #include "pb_test/pb_test.h"
 #include "radio_limits_test/radio_limits_test.h"
 #include "frontend_test/frontend_test.h"
 #include "radio_noise_test/radio_noise_test.h"
+#include "ipc_test/ipc_test.h"
+#include "arduino_test/arduino_test.h"
+#include "mesh_core1_test/mesh_core1_test.h"
+#include "meshtastic_test/meshtastic_test.h"
 #undef TEST_FUNCTION_REFS
 };
 

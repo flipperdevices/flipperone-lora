@@ -177,8 +177,6 @@ impl FakeDevice {
                                                 timestamp: 11,
                                                 crc_ok: true,
                                                 sequence: 7,
-                                                channel: 0xff,
-                                                frequency: 868_300_000,
                                             })),
                                         },
                                     ),

@@ -17,16 +17,7 @@ Sx1262Status sx1262_standby(Sx1262* instance) {
     status = sx1262_io_write_command(instance, SX1262_CMD_NOP, NULL, 0);
     if(status != Sx1262StatusOk) return status;
 
-    /* XOSC standby keeps the reference clock (and the TCXO on DIO3) alive, which
-     * is what makes a fast turn-around possible: leaving STDBY_RC restarts the
-     * TCXO and costs its whole start-up delay on the next Rx/Tx. */
-    uint8_t mode = instance->keep_xtal_on ? SX1262_STANDBY_XOSC : SX1262_STANDBY_RC;
-    return sx1262_io_write_command(instance, SX1262_CMD_SET_STANDBY, &mode, 1);
-}
-
-void sx1262_set_fast_turnaround(Sx1262* instance, bool enabled) {
-    assert(instance != NULL);
-    instance->keep_xtal_on = enabled;
+    return sx1262_io_write_command(instance, SX1262_CMD_SET_STANDBY, &(uint8_t){SX1262_STANDBY_RC}, 1);
 }
 
 Sx1262Status sx1262_sleep(Sx1262* instance) {
@@ -114,7 +105,12 @@ Sx1262Status sx1262_start_tx(Sx1262* instance, const uint8_t* data, size_t len, 
     return sx1262_io_write_command(instance, SX1262_CMD_SET_TX, params, 3);
 }
 
-Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single) {
+Sx1262Status sx1262_start_rx_ext(
+    Sx1262* instance,
+    uint32_t timeout_ms,
+    bool single,
+    uint16_t irq_mask,
+    uint16_t dio1_mask) {
     assert(instance != NULL);
 
     if(!instance->configured) {
@@ -124,12 +120,11 @@ Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single)
     Sx1262Status status = sx1262_standby(instance);
     if(status != Sx1262StatusOk) return status;
 
-    uint16_t irq = SX1262_IRQ_RX_DONE | SX1262_IRQ_CRC_ERROR | SX1262_IRQ_HEADER_ERROR | SX1262_IRQ_TIMEOUT;
     uint8_t params[8];
-    params[0] = (uint8_t)(irq >> 8);
-    params[1] = (uint8_t)(irq & 0xFF);
-    params[2] = params[0];
-    params[3] = params[1];
+    params[0] = (uint8_t)(irq_mask >> 8);
+    params[1] = (uint8_t)(irq_mask & 0xFF);
+    params[2] = (uint8_t)(dio1_mask >> 8);
+    params[3] = (uint8_t)(dio1_mask & 0xFF);
     params[4] = 0x00;
     params[5] = 0x00;
     params[6] = 0x00;
@@ -178,6 +173,61 @@ Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single)
         sx1262_io_set_rx_enable(instance, false);
     }
     return status;
+}
+
+Sx1262Status sx1262_start_rx(Sx1262* instance, uint32_t timeout_ms, bool single) {
+    const uint16_t irq =
+        SX1262_IRQ_RX_DONE | SX1262_IRQ_CRC_ERROR | SX1262_IRQ_HEADER_ERROR | SX1262_IRQ_TIMEOUT;
+    return sx1262_start_rx_ext(instance, timeout_ms, single, irq, irq);
+}
+
+Sx1262Status sx1262_start_cad(Sx1262* instance) {
+    assert(instance != NULL);
+
+    if(!instance->configured) {
+        return Sx1262StatusNotConfigured;
+    }
+
+    Sx1262Status status = sx1262_standby(instance);
+    if(status != Sx1262StatusOk) return status;
+
+    /* CAD_DETECTED and CAD_DONE both drive DIO1 */
+    const uint16_t irq = SX1262_IRQ_CAD_DONE | SX1262_IRQ_CAD_DETECTED;
+    uint8_t params[8] = {
+        (uint8_t)(irq >> 8),
+        (uint8_t)(irq & 0xFF),
+        (uint8_t)(irq >> 8),
+        (uint8_t)(irq & 0xFF),
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+    };
+    status = sx1262_io_write_command(instance, SX1262_CMD_SET_DIO_IRQ_PARAMS, params, 8);
+    if(status != Sx1262StatusOk) return status;
+
+    status = sx1262_clear_irq_status(instance, SX1262_IRQ_ALL);
+    if(status != Sx1262StatusOk) return status;
+
+    if(instance->config.modulation != Sx1262ModulationLora) {
+        return Sx1262StatusInvalidParameter;
+    }
+
+    /* Defaults from Semtech AN: 4 CAD symbols, 10 dB detection threshold,
+     * return to STDBY_RC on completion, no timeout. */
+    uint8_t cad[7] = {
+        0x02,
+        (uint8_t)(instance->config.lora.spreading_factor + 13U),
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+    };
+    status = sx1262_io_write_command(instance, SX1262_CMD_SET_CAD_PARAMS, cad, sizeof(cad));
+    if(status != Sx1262StatusOk) return status;
+
+    return sx1262_io_write_command(instance, SX1262_CMD_SET_CAD, NULL, 0);
 }
 
 Sx1262Status sx1262_read_rx_packet(
