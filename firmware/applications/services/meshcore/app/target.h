@@ -1,6 +1,6 @@
 /**
  * @file target.h
- * @brief MeshCore target definitions for the FlipperOne Radio Modem
+ * @brief MeshCore target definitions for the Flipper One LoRa Module
  *
  * This header is picked up by MeshCore's <target.h> include.  The SX1262 is
  * operated by our driver on core 0 through the shared RadioLib-compatible
