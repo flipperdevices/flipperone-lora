@@ -1,4 +1,4 @@
-"""FlipperOne Radio Modem host library.
+"""Flipper One LoRa Module host library.
 
 Framing and RPC client for the protobuf radio modem protocol.
 """

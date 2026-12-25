@@ -1,54 +1,40 @@
-# Application examples
+# Flipper One applications
 
-Each application lives in its own sub-folder. All of them talk to the
-firmware over the RPC USB CDC interface using the protobuf protocol
-described in `protobuf/radio_modem.proto`.
+Apps and tools for the **Flipper One LoRa Module** (`flipperone-lora`).
 
-## Common library
+## Primary panel apps
 
-`common/radiomodem/` is a small shared Python package:
+These run the module's main mesh protocols and talk to core 1 over the `Mesh Console` CDC interface; the mode is selected over the module CLI.
 
-- `framing.py` - stream framing (COBS + CRC-16/CCITT-FALSE), mirrors `firmware/lib/framing`
-- `transport.py` - serial transport with port autodetection
-- `client.py` - `RadioModemClient`, request/response RPC with async events
-- `generated/radio_modem_pb2.py` - generated protobuf bindings
+- [meshcore_companion/](meshcore_companion/) — MeshCore companion for the Flipper One panel: channels, contacts, messages, repeaters and settings.
+- [meshtastic_companion/](meshtastic_companion/) — Meshtastic client for the Flipper One panel: messages, nodes, traceroute, channels and settings.
 
-Add `flipper_apps/common` to `PYTHONPATH` (or `sys.path`) to use it; the
-applications below do that for you on import.
+The panel apps use the module one at a time. Each sets its own mode when starting; if another radio app is running, it offers to close it, and if another app changes the mode, the affected app offers to switch it back.
 
-## Requirements
+## Raw-mode tools
 
-```sh
-pip install protobuf pyserial            # radio_sniffer, and the RPC test suite
-```
+These use the module's secondary direct radio interface and expect `raw` mode (PTT Radio switches the module to `raw` itself).
 
-## Applications
+- [ptt_radio/](ptt_radio/) — PTT voice radio in Rust: `radiomodem` RPC client, `pttradio-core` modes/codecs/link, a terminal client and the Flipper One panel app.
+- [radio_sniffer/](radio_sniffer/) — packet sniffer for LoRa and GFSK with metadata output.
 
-- [radio_sniffer/](radio_sniffer/) - listen to all packets on a channel
-- [ptt_radio/](ptt_radio/) - PTT radio, in Rust: `radiomodem` (the RPC client),
-  `pttradio-core` (modes, codecs, the link), a terminal panel and a Flipper One
-  panel app. No Python dependencies; see its own README.
-- [meshcore_companion/](meshcore_companion/) - a MeshCore companion app for the
-  Flipper One panel, with the modem in `meshcore` mode; see its own README.
-- [meshtastic_companion/](meshtastic_companion/) - a Meshtastic client app for the
-  Flipper One panel, with the modem in `meshtastic` mode; see its own README.
+## Shared libraries
 
-`common/radio_panel/` is the Rust the mesh apps share: the modem's USB ports and CLI,
-text laid out for the panel in every script (GNU Unifont), and menu navigation (back
-returns the cursor to the row a page was opened from).
+- `common/radiomodem/` — Python framing (COBS + CRC-16/CCITT-FALSE), serial transport, `RadioModemClient` RPC and generated protobuf bindings for raw-mode tools.
+- `common/radio_panel/` — Rust serial-port discovery, CLI mode control, panel text layout and GNU Unifont glyphs shared by the mesh apps.
+- `common/radio_apps/` — Rust helpers shared by the mesh apps and PTT Radio: detecting other running radio apps and reading/switching the module mode via the CLI.
 
-`common/radio_apps/` is shared by the mesh apps and PTT Radio: which of them is running
-(one uses the modem at a time; the others offer to close it with SIGTERM), and the
-modem's mode through its CLI.
+Add `flipper_apps/common` to `PYTHONPATH` (or `sys.path`) to use the Python package.
 
-## Tests
+## Requirements and tests
 
 ```sh
-python -m pytest ../firmware/tests/python      # RPC framing + client (fake device on a pty)
-cd ptt_radio && cargo test --workspace         # the Rust crates, no hardware needed
-cd ptt_radio/apps/pttradio && cargo test        # the panel app, headlessly
-cd common/radio_panel && cargo test             # text layout, navigation
-cd common/radio_apps && cargo test              # other radio apps, modem mode
-cd meshcore_companion && cargo test             # the app's model, no hardware needed
-cd meshtastic_companion && cargo test           # the app's model, no hardware needed
+pip install protobuf pyserial                    # radio_sniffer and host RPC tests
+python -m pytest ../firmware/tests/python        # RPC framing + client (fake device on a pty)
+cd ptt_radio && cargo test --workspace           # core, RPC client, terminal client
+cd ptt_radio/apps/pttradio && cargo test         # panel app, headlessly
+cd common/radio_panel && cargo test              # text layout, navigation
+cd common/radio_apps && cargo test               # app coordination and modem mode
+cd meshcore_companion && cargo test              # model, no hardware needed
+cd meshtastic_companion && cargo test            # model, no hardware needed
 ```

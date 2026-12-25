@@ -3,7 +3,7 @@ name = "radiomodem"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "RPC client for the FlipperOne radio modem (COBS + protobuf)"
+description = "RPC client for the Flipper One LoRa Module (COBS + protobuf)"
 
 [dependencies]
 anyhow.workspace = true

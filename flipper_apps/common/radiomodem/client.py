@@ -1,4 +1,4 @@
-"""High level RPC client for the FlipperOne Radio Modem."""
+"""High level RPC client for the Flipper One LoRa Module."""
 
 from __future__ import annotations
 

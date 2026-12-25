@@ -1,4 +1,4 @@
-// FlipperOne Radio Modem - host <-> device RPC protocol (proto3)
+// Flipper One LoRa Module - host <-> device RPC protocol (proto3)
 //
 // Transport framing (see lib/framing): each RpcFrame message is serialized,
 // prefixed with CRC-16/CCITT-FALSE (little endian) of the serialized bytes,
