@@ -125,7 +125,7 @@ impl FakeDevice {
                                 protocol_version: 1,
                                 firmware_version: "r5".to_owned(),
                                 git_hash: "f1c5f2e".to_owned(),
-                                target: 150,
+                                target: 170,
                                 uid: b"\x01\x02\x03\x04\x05\x06\x07\x08".to_vec(),
                                 max_payload: 255,
                                 capabilities: 0x1f,

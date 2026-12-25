@@ -540,7 +540,7 @@ MU_TEST(test_apply_regulator_mode) {
     Sx1262Config config;
     make_lora_config(&config);
 
-    /* DC-DC: what the f150 board runs */
+    /* DC-DC: what the f170 board runs */
     config.use_ldo = false;
     ASSERT_EQ_INT(sx1262_apply_config(radio, &config), Sx1262StatusOk);
 

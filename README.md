@@ -53,12 +53,12 @@ mode                    # print the current mode and backend state
   UART is available on GPIO 17 (PIO UART, 230400 8N1, transmit only).
 - Board-level radio options (TCXO, DIO2 RF switch, PA duty cycle/HP max,
   fallback mode, frequency/power window and front-end gain) are fixed in
-  `firmware/targets/f150/config/board_config.h`. The current board accepts
+  `firmware/targets/f170/config/board_config.h`. The current board accepts
   150..960 MHz and -9..+22 dBm; the transmit power requested by a host is the
   power at the antenna, with `BOARD_RADIO_FE_GAIN_DB` applied to the chip setting
   (0 dB on the current boards).
 
-Pin assignments live in `firmware/targets/f150/furi_hal/furi_hal_resources_pins.c`
+Pin assignments live in `firmware/targets/f170/furi_hal/furi_hal_resources_pins.c`
 and are used only by core 0 code (`radio_frontend`, `mesh_radio_server`, the
 radio bus). Core 1 protocol code has no pin mappings: MeshCore `target.h`
 defines none, Meshtastic `variant.h` maps upstream `LORA_*`/`SX126X_*` names to
@@ -129,7 +129,7 @@ firmware/
     ArduinoThread/        Meshtastic dependency submodule
     framing/ nanopb/      RPC framing and protobuf runtime
     cli/ containers/ toolbox/ corelibs/ freertos/ tusb/ uart_pio/
-  targets/f150/
+  targets/f170/
     config/board_config.h board options, radio/front-end limits, flash window
     furi_hal/             HAL, pin resources, USB CDC, flash, timers
     furi_bsp/ src/main.c  board bring-up and FreeRTOS entry
@@ -137,7 +137,8 @@ firmware/
   tests/python/           host-side framing and RPC client tests
 protobuf/radio_modem.proto shared RPC schema
 flipper_apps/              host applications: Python common library,
-                           radio_sniffer, Rust ptt_radio
+                           radio_sniffer, Rust ptt_radio, meshcore_companion,
+                           meshtastic_companion and their shared crates
 ```
 
 ### Core 0 services and core 1 runtime
@@ -164,9 +165,9 @@ flipper_apps/              host applications: Python common library,
   `lib/arduino/`. It has no allocator of its own: both cores share the single
   Furi heap in `corelibs/lib/furi/core/memmgr_heap.c`. The heap serializes
   access with a recursive HAL memory lock (`furi_hal_memory_lock/unlock`,
-  hardware spinlock claimed in preinit on f150) and only calls FreeRTOS
+  hardware spinlock claimed in preinit on f170) and only calls FreeRTOS
   scheduler functions on the scheduler core (`furi_hal_os_is_scheduler_core`,
-  core 0 on f150); off it, heap thread tracing is skipped. On the scheduler
+  core 0 on f170); off it, heap thread tracing is skipped. On the scheduler
   core the lock suspends the scheduler for the free-list mutation only and
   releases both before validation, `furi_check`/assert reporting, debug prints
   or `memset` (log handlers take mutexes and cannot block while the scheduler
@@ -426,8 +427,9 @@ The Meshtastic service runs a headless Meshtastic firmware build on core 1:
   facade in `firmware/lib/radio_shim/RadioLib.{h,cpp}`.
 - The firmware is built as the `meshtastic_core` static library with the
   headless RP2350 core only: no screen, GPS, I2C, Bluetooth, Wi-Fi, MQTT,
-  telemetry sensors or optional modules. Admin, node info, routing and text
-  message modules remain available for serial configuration and messaging.
+  telemetry sensors or optional modules. Admin, node info, routing, text
+  message and traceroute modules remain available for serial configuration,
+  messaging and route discovery.
 - `applications/services/meshtastic/app/{variant.h,architecture.h,meshtastic_app.cpp,meshtastic_radio_impl.cpp}`
   define the Flipper LoRa Module variant and platform glue. Core 1 has no pin
   mappings: `variant.h` uses a not-connected sentinel and leaves
@@ -446,6 +448,9 @@ The Meshtastic service runs a headless Meshtastic firmware build on core 1:
   received while no client is connected stay queued for the next one.
 - PKI is enabled (`KeyVerificationModule`): encrypted direct messages work
   with stock nodes.
+- Traceroute is enabled (`TraceRouteModule`): the node answers traceroute
+  requests, relays them and records SNR per hop, and a client can run one
+  from the node.
 
 ## Known issues
 
@@ -511,6 +516,21 @@ See [flipper_apps/README.md](flipper_apps/README.md):
 - `flipper_apps/radio_sniffer/` - listen to all packets on a channel.
 - `flipper_apps/ptt_radio/` - Rust PTT voice radio: Codec2/Opus over RPC,
   curses TUI and Flipper One UI.
+- `flipper_apps/meshcore_companion/` - MeshCore companion app for the Flipper
+  One panel, with the modem in `meshcore` mode: channels, contacts, direct
+  messages, repeater and room server management, node settings.
+- `flipper_apps/meshtastic_companion/` - Meshtastic client app for the Flipper
+  One panel, with the modem in `meshtastic` mode: messages, nodes with
+  traceroute, channels, node and module settings.
+- `flipper_apps/common/radio_panel/` and `flipper_apps/common/radio_apps/` -
+  Rust shared by the panel apps: the modem's USB ports and CLI, text in every
+  script (GNU Unifont), menu navigation, and finding the other radio apps.
+
+The panel apps use the modem one at a time. Each app puts the modem in its own
+mode with the CLI `mode` command as it starts. An app started while another
+one holds the modem says so, and Ok closes the other app. When another app
+switches the modem away from a running app, that app says so and Ok switches
+the modem back.
 
 ## License
 

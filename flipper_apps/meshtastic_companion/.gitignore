@@ -1,0 +1,3 @@
+# build output: cargo, the AppImage and its tools
+/target
+*.AppImage

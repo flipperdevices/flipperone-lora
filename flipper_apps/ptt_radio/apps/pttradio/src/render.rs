@@ -163,6 +163,8 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
     // no Pulse socket in it, so `pactl` cannot see the session's server and every device list
     // comes back empty but the default.
     audio::ensure_pulse_env();
+    // the modem's other apps ask this one to close with SIGTERM: closed as Escape would
+    radio_apps::watch_close_requests();
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(RadioApp::new()));
 
@@ -175,6 +177,10 @@ pub(crate) fn run() -> Result<(), slint::PlatformError> {
         let Some(ui) = ticking.upgrade() else {
             return;
         };
+        if radio_apps::close_requested() {
+            let _ = slint::quit_event_loop();
+            return;
+        }
         let mut state = ticked.borrow_mut();
         state.tick();
         apply(&ui, &state);

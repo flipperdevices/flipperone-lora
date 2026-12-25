@@ -28,6 +28,16 @@ pub fn open(err: &anyhow::Error) -> String {
     format!("The app cannot start.\n{}", sentence(&root(err)))
 }
 
+/// Another of the modem's apps has it.
+pub fn other_app(name: &str) -> String {
+    format!("{name} is using the modem.\nOK closes {name}.")
+}
+
+/// The modem runs a mesh: another app put it there.
+pub fn other_mode(mode: &str) -> String {
+    format!("The modem runs {}.\nOK switches it to the radio.", radio_apps::modem::app_name(mode))
+}
+
 /// A setting the link would not take: the frequency, the power, a mode, a device.
 pub fn setting(what: &str, err: &anyhow::Error) -> String {
     if cause::<DeviceError>(err).is_some() {

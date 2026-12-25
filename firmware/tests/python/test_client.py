@@ -65,7 +65,7 @@ class FakeDevice:
             info.protocol_version = 1
             info.firmware_version = "1.0.0"
             info.git_hash = "deadbeef"
-            info.target = 150
+            info.target = 170
             info.uid = b"\x01\x02\x03\x04\x05\x06\x07\x08"
             info.max_payload = 255
             info.capabilities = 0x1F

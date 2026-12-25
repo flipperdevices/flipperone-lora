@@ -1,0 +1,2 @@
+# build output the Rust apps share on the Flipper One (scripts/build.sh)
+/target

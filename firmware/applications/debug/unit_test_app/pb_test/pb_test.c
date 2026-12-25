@@ -182,7 +182,7 @@ MU_TEST(test_device_info_roundtrip) {
     frame.frame.response.which_response = flipperone_radio_modem_Response_device_info_tag;
     flipperone_radio_modem_DeviceInfo* info = &frame.frame.response.response.device_info;
     info->protocol_version = 2;
-    info->target = 150;
+    info->target = 170;
     info->max_payload = 255;
     info->freq_min_hz = 150000000UL;
     info->freq_max_hz = 960000000UL;
@@ -201,7 +201,7 @@ MU_TEST(test_device_info_roundtrip) {
     const flipperone_radio_modem_DeviceInfo* back = &decoded.frame.response.response.device_info;
     ASSERT_EQ_INT(decoded.frame.response.which_response, flipperone_radio_modem_Response_device_info_tag);
     ASSERT_EQ_INT(back->protocol_version, 2);
-    ASSERT_EQ_INT(back->target, 150);
+    ASSERT_EQ_INT(back->target, 170);
     ASSERT_EQ_INT(back->max_payload, 255);
     ASSERT_EQ_INT(back->freq_min_hz, 150000000UL);
     ASSERT_EQ_INT(back->freq_max_hz, 960000000UL);
