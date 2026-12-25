@@ -139,6 +139,7 @@ static void make_lora_config(Sx1262Config* config) {
     config->fallback_mode = Sx1262FallbackStbRc;
     config->dio2_rf_switch = true;
     config->rx_boosted_gain = false;
+    config->rx_sensitivity_patch = true;
     config->preamble_length = 8;
     config->lora.spreading_factor = 9;
     config->lora.bandwidth_hz = 125000;
@@ -158,6 +159,7 @@ static void make_fsk_config(Sx1262Config* config) {
     config->use_ldo = true;
     config->fallback_mode = Sx1262FallbackStbRc;
     config->dio2_rf_switch = true;
+    config->rx_sensitivity_patch = true;
     config->preamble_length = 32;
     config->fixed_length = false;
     config->fsk.bit_rate = 19200;
@@ -440,13 +442,24 @@ MU_TEST(test_apply_lora_modulation_and_registers) {
 
     /* rx gain register (power saving) */
     bool rx_gain_found = false;
+    bool rx_patch_read = false;
+    bool rx_patch_set = false;
     for(size_t i = 0; i < mock.transfer_count; i++) {
         const uint8_t* tx = &mock.tx_log[mock.transfer_offset[i]];
         if(tx[0] == SX1262_CMD_WRITE_REGISTER && tx[1] == 0x08 && tx[2] == 0xAC && tx[3] == SX1262_RX_GAIN_POWER_SAVING) {
             rx_gain_found = true;
         }
+        if(tx[0] == SX1262_CMD_READ_REGISTER && tx[1] == 0x08 && tx[2] == 0xB5) {
+            rx_patch_read = true;
+        }
+        if(tx[0] == SX1262_CMD_WRITE_REGISTER && tx[1] == 0x08 && tx[2] == 0xB5 &&
+           tx[3] == SX1262_RX_SENSITIVITY_PATCH_BIT) {
+            rx_patch_set = true;
+        }
     }
     ASSERT_TRUE(rx_gain_found);
+    ASSERT_TRUE(rx_patch_read);
+    ASSERT_TRUE(rx_patch_set);
 
     sx1262_free(radio);
 }
@@ -527,7 +540,7 @@ MU_TEST(test_apply_regulator_mode) {
     Sx1262Config config;
     make_lora_config(&config);
 
-    /* DC-DC: what the f150 board runs */
+    /* DC-DC: what the f170 board runs */
     config.use_ldo = false;
     ASSERT_EQ_INT(sx1262_apply_config(radio, &config), Sx1262StatusOk);
 

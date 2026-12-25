@@ -16,7 +16,7 @@
  *   power, LNA enable, filter select A/B, TX LED) are owned and driven by the
  *   core 0 radio service. Core 1 only sends high-level radio IPC operations;
  *   it has no pin mappings for them. See
- *   targets/f150/furi_hal/furi_hal_resources_pins.c and
+ *   targets/f170/furi_hal/furi_hal_resources_pins.c and
  *   applications/services/radio/radio_frontend.c on core 0.
  *
  *   The receive front-end carries both directions: the transmit path goes
